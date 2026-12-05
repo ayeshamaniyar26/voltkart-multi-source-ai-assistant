@@ -350,11 +350,20 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
             references = resolved_references(question, history)
             if references:
                 lookup_reference_keys(DATABASE, sources, references)
+            referential = bool(re.search(
+                r"\b(?:that|those|these|same|previous|earlier|first|second|third|it|they|them)\b|^\s*(?:and|what about|how about)\b",
+                question.casefold(),
+            ))
+            if not (references or referential):
+                history = []
             table_words = {piece.rstrip("s") for name in schema
                            for piece in re.findall(r"[a-z]+", name.casefold())}
             math_words = {"most", "highest", "lowest", "top", "count", "total", "sum", "average", "many"}
+            schema_fields = {column.casefold() for info in schema.values() for column in info["columns"]}
+            grouped_metric = bool(words & math_words and "by" in words and words & schema_fields)
             table_only = bool(sources and not require_hybrid and (
-                references or (words & math_words and {word.rstrip("s") for word in words} & table_words)
+                references or grouped_metric
+                or (words & math_words and {word.rstrip("s") for word in words} & table_words)
             ))
             direct_excerpt = duration_excerpt(question, evidence) if not (table_only or require_hybrid) else []
             if direct_excerpt:
@@ -363,6 +372,10 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
             else:
                 decision = plan(question, schema, dictionaries, history, {} if table_only else evidence,
                                 require_hybrid, objective, table_only, references)
+                if table_only and not decision.get("sql"):
+                    decision = plan(question, schema, dictionaries, history, {},
+                                    sql_objective="Derive the requested aggregation from the supplied tables and dictionary.",
+                                    table_only=True, references=references)
             route = "hybrid" if require_hybrid and decision.get("sql") else decision.get("route")
             if table_only and decision.get("sql"):
                 route = "table"
@@ -411,7 +424,10 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 } if isinstance(requested, list) else set()
                 hybrid_evidence = {key: source for key, source in evidence.items()
                                    if not related or source["family"] in related}
-                table_result = {"columns": answer["columns"], "rows": answer["rows"][:15]}
+                table_result = {
+                    "columns": answer["columns"], "rows": answer["rows"][:15],
+                    "verified_sql": answer["sql"], "tables": answer["sources"],
+                }
                 extracted = explain(question, hybrid_evidence, table_result)
                 answer["claims"] = validated_claims(extracted, hybrid_evidence)
                 conclusion = extracted.get("conclusion")

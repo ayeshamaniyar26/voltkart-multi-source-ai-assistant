@@ -152,7 +152,7 @@ def explain(question, evidence, table_result=None):
         "Answer every clause, using conditional language for missing facts. "
         + (
             "Include a conclusion string that directly compares the documents to the verified SQL rows. "
-            "The claims separately cite each supporting document rule. The SQL rows have their own citations. "
+            "The claims separately cite each supporting document rule. The SQL rows have their own citations. Use filters in verified_sql to interpret the scope of those rows, even when filtered fields are not projected. "
             "Distinguish on-site from online activity for location closures. Address any hypothetical condition "
             "independently of the observed eligibility result, including applicable fees or waivers. "
             if table_result is not None else ""
