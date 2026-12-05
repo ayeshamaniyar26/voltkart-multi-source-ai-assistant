@@ -1,0 +1,257 @@
+import io
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+
+import app
+from document_engine import extract, validated_claims
+from table_engine import catalog, planner_schema
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "DATABASE", tmp_path / "test.db")
+    with TestClient(app.app) as api:
+        yield api
+
+
+def upload(client, name, content):
+    return client.post("/api/sources", files={"file": (name, content)})
+
+
+def test_unseen_join_context_and_pdf(client):
+    assert upload(client, "catalog.csv", b"item,category\nA,Cameras\nB,Tripods\n").status_code == 201
+    assert upload(client, "ledger.csv", b"line,item,units\n1,A,4\n2,A,3\n3,B,2\n").status_code == 201
+    schema = planner_schema(app.DATABASE, catalog(app.DATABASE))
+    assert "Cameras" in schema["catalog"]["observed_categories"]["category"]
+    query = (
+        "SELECT category, SUM(CAST(units AS INTEGER)) AS units "
+        "FROM catalog JOIN ledger USING (item) GROUP BY category ORDER BY units DESC"
+    )
+    chat = str(uuid4())
+    result = client.post("/api/table-answer", json={"sql": query, "chat_id": chat})
+    assert result.status_code == 200
+    assert result.json()["rows"] == [["Cameras", 7], ["Tripods", 2]]
+    assert result.json()["sources"] == ["catalog.csv", "ledger.csv"]
+    assert client.get(f"/api/table-history/{chat}").json()[0]["answer"]["sql"] == query
+    pdf = client.get(f"/api/table-history/{chat}/export")
+    assert pdf.status_code == 200
+    extracted = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
+    assert "catalog.csv" in extracted
+    assert "Cameras" in extracted
+
+
+def test_same_upload_is_idempotent(client):
+    first = upload(client, "items.csv", b"id,price\nA,10\n")
+    again = upload(client, "items.csv", b"id,price\nA,10\n")
+    different = upload(client, "items.csv", b"id,price\nA,11\n")
+    assert first.json() == again.json()
+    assert different.status_code == 409
+    assert len(client.get("/api/sources").json()) == 1
+
+
+@pytest.mark.parametrize("filename,body,status", [
+    ("bad.csv", b"id,name\n1\n", 422),
+    ("empty.csv", b"", 422),
+    ("bad.pdf", b"bad PDF", 422),
+    ("bad.docx", b"bad docx", 422),
+    ("bad.exe", b"unused", 415),
+])
+def test_invalid_upload(client, filename, body, status):
+    assert upload(client, filename, body).status_code == status
+
+
+def test_sql_requires_uploaded_tables_and_permits_ranking(client):
+    assert upload(client, "items.csv", b"id\nA\nB\n").status_code == 201
+    response = client.post("/api/table-answer", json={
+        "sql": "SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS position FROM items"
+    })
+    assert response.json()["rows"] == [["A", 1], ["B", 2]]
+    for statement in ("SELECT * FROM uploads", "DELETE FROM items", "SELECT * FROM sqlite_master"):
+        response = client.post("/api/table-answer", json={"sql": statement})
+        assert response.status_code == 422
+
+
+def test_document_citation_requires_matching_evidence(client):
+    raw = b"Dispatch handbook\nDocument Date: 2025-07-01\nClaims must be filed within three days."
+    assert upload(client, "dispatch.txt", raw).status_code == 201
+    document = extract("dispatch.txt", raw)
+    assert document["date"] == "2025-07-01"
+    source = {"filename": document["filename"], "date": document["date"], **document["chunks"][0]}
+    evidence = {"1": source}
+    response = {"claims": [
+        {"text": "Three days.", "source": "1", "quote": "Claims must be filed within three days."},
+        {"text": "Seven days.", "source": "1", "quote": "Claims must be filed within seven days."},
+        {"text": "Unknown source.", "source": "99", "quote": "Claims must be filed within three days."},
+    ]}
+    claims = validated_claims(response, evidence)
+    assert len(claims) == 1
+    assert claims[0]["date"] == "2025-07-01"
+
+
+def test_cross_origin_upload_rejected(client):
+    blocked = client.post(
+        "/api/sources", headers={"Origin": "https://other.example"},
+        files={"file": ("items.csv", b"id\nA\n")},
+    )
+    assert blocked.status_code == 403
+    assert client.get("/api/sources").json() == []
+
+
+def test_names_aggregation(client):
+    assert upload(client, "people.csv", b"id,name\nA,One\nB,Two\n").status_code == 201
+    response = client.post("/api/table-answer", json={
+        "sql": "SELECT COUNT(*), GROUP_CONCAT(name, ', ') FROM people"
+    })
+    assert response.json()["rows"] == [[2, "One, Two"]]
+
+
+
+def test_money_precision_does_not_round_general_measurements(client):
+    assert upload(client, "usage.csv", b"id,value\nA,0.1\nB,0.2\n").status_code == 201
+    query = "SELECT SUM(CAST(value AS REAL)) AS spend, 1.23456 AS ratio FROM usage"
+    result = client.post("/api/table-answer", json={"sql": query}).json()
+    assert result["rows"] == [[0.30, 1.23456]]
+
+
+
+def test_followup_reference_uses_verified_key(client):
+    from table_engine import lookup_reference_keys, sql_uses_references
+
+    assert upload(client, "sites.csv", b"site_id,site_name\nA,North Hub\nB,South Hub\n").status_code == 201
+    references = app.resolved_references(
+        "How many shipments arrived at that site?",
+        [{"columns": ["site_name"], "rows": [["North Hub"]]}],
+    )
+    lookup_reference_keys(app.DATABASE, catalog(app.DATABASE), references)
+    assert references["that site"]["key_value"] == "A"
+    assert sql_uses_references("SELECT * FROM sites WHERE site_id = 'A'", references)
+    assert not sql_uses_references("SELECT * FROM sites WHERE site_id = 'B'", references)
+
+
+
+def test_untrusted_host_is_rejected(client):
+    response = client.get("/api/sources", headers={"Host": "external.example"})
+    assert response.status_code == 400
+
+
+def test_deadline_excerpt_prefers_latest_matching_dated_fact(client):
+    assert upload(client, "Dispatch_Guide_2024-01-01.txt", b"Dispatch guide\nInspection claims must be submitted within 9 days.").status_code == 201
+    assert upload(client, "Dispatch_Guide_2025-01-01.txt", b"Dispatch guide\nInspection claims must be submitted within 3 days.").status_code == 201
+    result = client.post("/api/table-answer", json={"question": "What is the inspection claims deadline?"})
+    assert result.status_code == 200
+    claim, = result.json()["claims"]
+    assert claim["date"] == "2025-01-01"
+    assert "3 days" in claim["quote"]
+
+@pytest.mark.parametrize("primary,alternate", [
+    ("openai/gpt-oss-120b", "openai/gpt-oss-20b"),
+    ("openai/gpt-oss-20b", "openai/gpt-oss-120b"),
+])
+def test_model_fallback_after_rate_limit(monkeypatch, primary, alternate):
+    import json
+    from urllib.error import HTTPError
+
+    import table_engine
+
+    monkeypatch.setenv("CHAT_MODEL_URL", "https://api.groq.com/openai/v1/chat/completions")
+    monkeypatch.setenv("CHAT_MODEL_NAME", primary)
+    monkeypatch.delenv("CHAT_MODEL_FALLBACK", raising=False)
+    calls = []
+
+    def fake_open(request, timeout):
+        calls.append(json.loads(request.data)["model"])
+        if len(calls) == 1:
+            raise HTTPError(request.full_url, 429, "Rate limited", {"Retry-After": "420"}, None)
+        return io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+
+    monkeypatch.setattr(table_engine, "urlopen", fake_open)
+    assert table_engine.model_json("Reply as JSON.", {}) == {}
+    assert table_engine.model_json("Reply as JSON.", {}) == {}
+    assert calls == [primary, alternate, primary]
+
+
+def test_both_models_rate_limited_stop(monkeypatch):
+    import json
+    from urllib.error import HTTPError
+
+    import table_engine
+
+    monkeypatch.setenv("CHAT_MODEL_URL", "https://api.groq.com/openai/v1/chat/completions")
+    monkeypatch.setenv("CHAT_MODEL_NAME", "openai/gpt-oss-120b")
+    monkeypatch.delenv("CHAT_MODEL_FALLBACK", raising=False)
+    calls = []
+
+    def fake_open(request, timeout):
+        calls.append(json.loads(request.data)["model"])
+        raise HTTPError(request.full_url, 429, "Rate limited",
+                        {"Retry-After": "420" if len(calls) == 1 else "120"}, None)
+
+    monkeypatch.setattr(table_engine, "urlopen", fake_open)
+    with pytest.raises(table_engine.ModelRateLimit, match="Both configured models.*2 minute"):
+        table_engine.model_json("Reply as JSON.", {})
+    assert calls == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+
+
+@pytest.mark.parametrize("use_groq", [True, False])
+def test_independent_gemini_provider_uses_its_own_key(monkeypatch, use_groq):
+    import json
+    from urllib.error import HTTPError
+
+    import table_engine
+
+    monkeypatch.setenv("CHAT_MODEL_URL", "https://api.groq.com/openai/v1/chat/completions")
+    monkeypatch.setenv("CHAT_MODEL_NAME", "openai/gpt-oss-120b")
+    monkeypatch.setenv("CHAT_MODEL_KEY", "test-groq" if use_groq else "")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini")
+    monkeypatch.delenv("GEMINI_MODEL_NAME", raising=False)
+    monkeypatch.delenv("CHAT_MODEL_FALLBACK", raising=False)
+    calls = []
+
+    def fake_open(request, timeout):
+        model = json.loads(request.data)["model"]
+        calls.append((model, request.get_header("Authorization")))
+        if model.startswith("openai/"):
+            raise HTTPError(request.full_url, 429, "Rate limited", {"Retry-After": "1140"}, None)
+        assert request.full_url == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        return io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+
+    monkeypatch.setattr(table_engine, "urlopen", fake_open)
+    assert table_engine.model_json("Reply as JSON.", {"question": "Test"}) == {}
+    expected = [("openai/gpt-oss-120b", "Bearer test-groq"), ("openai/gpt-oss-20b", "Bearer test-groq")] if use_groq else []
+    assert calls == expected + [("gemini-3.5-flash-lite", "Bearer test-gemini")]
+
+
+
+def test_hosted_demo_requires_auth_and_preserves_same_origin(client, monkeypatch):
+    monkeypatch.setattr(app, "PUBLIC_ORIGIN", "https://voltkart.example")
+    monkeypatch.setattr(app, "DEMO_PASSWORD", "review-only-example")
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/").status_code == 401
+    assert client.get("/api/sources", auth=("reviewer", "incorrect")).status_code == 401
+    credentials = ("reviewer", "review-only-example")
+    assert client.get("/api/sources", auth=credentials).status_code == 200
+    response = client.post("/api/sources", auth=credentials,
+                           headers={"Origin": "https://voltkart.example"},
+                           files={"file": ("demo.csv", b"id\nA\n")})
+    assert response.status_code == 201
+    response = client.post("/api/sources", auth=credentials,
+                           headers={"Origin": "https://outside.example"},
+                           files={"file": ("outside.csv", b"id\nA\n")})
+    assert response.status_code == 403
+
+
+
+
+def test_generated_percent_division_preserves_cents(client):
+    from table_engine import real_literal_division
+
+    assert upload(client, "sales.csv", b"price, discount\n200,25\n").status_code == 201
+    sql = """SELECT price * (1 - " discount" / 100) AS revenue, '/ 100' AS note FROM sales"""
+    query = real_literal_division(sql)
+    assert '/ 100.0' in query and "'/ 100'" in query
+    result = client.post("/api/table-answer", json={"sql": query})
+    assert result.json()["rows"] == [[150, "/ 100"]]

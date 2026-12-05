@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoltKart | Retail Operations</title>
+<style>
+:root { color-scheme: light; --ink: #16232d; --muted: #51636e; --line: #dce5e8; --mint: #e3f4eb; --accent: #116347; --nav: #112d2b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f1f5f4; color: var(--ink); font: 15px/1.55 system-ui, sans-serif; }
+header { background: var(--nav); color: #fff; }
+.shell { width: min(1392px, 100% - 64px); margin-inline: auto; }
+.brand { display: flex; align-items: center; gap: 13px; min-height: 72px; }
+.mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #b8f28d; color: #173528; font-size: 23px; font-weight: 900; }
+.wordmark { font-size: 20px; font-weight: 780; letter-spacing: -.5px; }
+.divider { height: 24px; border-left: 1px solid #48605b; margin-inline: 5px; }
+.department { color: #c6d9d2; font-size: 13px; }
+main { padding-block: 38px; }
+h1,h2,p { margin: 0; }
+h1 { font-size: clamp(29px, 4vw, 42px); line-height: 1.12; letter-spacing: -.045em; }
+.intro p { color: var(--muted); margin-top: 10px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 355px); gap: 22px; margin-top: 28px; align-items: start; }
+.panel { background: white; border: 1px solid var(--line); border-radius: 17px; overflow: hidden; box-shadow: 0 6px 20px #102d2810; }
+.panel-head { min-height: 63px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+h2 { font-size: 16px; letter-spacing: -.015em; }
+.count { color: var(--accent); background: var(--mint); border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.empty { display: grid; min-height: 360px; place-items: center; padding: 28px; text-align: center; background: radial-gradient(ellipse at 50% 25%, #eef8f2, white 65%); }
+.empty div { max-width: 385px; }
+.empty h3 { font-size: clamp(24px, 3vw, 32px); margin: 12px 0 8px; line-height: 1.18; letter-spacing: -.035em; }
+.empty p, .hint { color: var(--muted); }
+.glyph { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 15px; background: var(--mint); color: var(--accent); font-size: 27px; }
+.composer { padding: 16px 22px; border-top: 1px solid var(--line); }
+.composer label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+textarea { display: block; width: 100%; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-height: 56px; font: inherit; background: #f5f7f7; color: var(--muted); opacity: 1; }
+form { margin: 16px; padding: 15px; border: 1px dashed #9abeb0; border-radius: 12px; background: #f3faf6; display: grid; gap: 9px; }
+form label { font-weight: 700; }
+.hint { font-size: 12px; }
+input { max-width: 100%; width: 100%; font: inherit; font-size: 13px; }
+input::file-selector-button { padding: 6px 9px; margin-right: 8px; border: 1px solid #a9c4b9; border-radius: 6px; background: white; color: var(--ink); cursor: pointer; }
+button { background: var(--accent); color: white; border: 0; padding: 9px 14px; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #27825f; outline-offset: 3px; }
+#status { margin: 0 16px; font-size: 13px; overflow-wrap: anywhere; }
+#status:not(:empty) { margin-bottom: 12px; }
+ul { list-style: none; padding: 0; margin: 0 16px 12px; }
+li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
+.format { flex: none; background: #edf3f1; color: #31594b; border-radius: 7px; padding: 7px; font-size: 10px; font-weight: 800; }
+.filename, .rows { display: block; }
+.filename { font-weight: 650; font-size: 13px; }
+.rows { color: var(--muted); font-size: 12px; }
+@media (max-width: 760px) {
+  .shell { width: calc(100% - 32px); }
+  main { padding-block: 24px; }
+  .workspace { grid-template-columns: 1fr; margin-top: 20px; }
+  .library { grid-row: 1; }
+  .empty { min-height: 230px; }
+}
+
+[hidden] { display: none !important; }
+.composer { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: white; }
+textarea { background: white; resize: vertical; }
+select { font: inherit; border: 1px solid var(--line); padding: 6px; border-radius: 6px; }
+.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#transcript article { padding: 18px 22px; border-bottom: 1px solid var(--line); }
+.prompt { background: var(--mint); border-radius: 9px; padding: 10px 12px; margin-bottom: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.table-wrap, pre { overflow: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+th { background: #f3f7f5; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+pre { padding: 10px; background: #f3f7f5; border-radius: 8px; }
+.answer-list { padding-left: 1.4rem; margin-block: .45rem; list-style: revert; } .answer-list li { padding: 0; border: 0; display: list-item; }
+</style>
+</head>
+<body>
+<header>
+  <div class="shell brand">
+    <span class="mark" aria-hidden="true">ϟ</span>
+    <span class="wordmark">VoltKart</span>
+    <span class="divider" aria-hidden="true"></span>
+    <span class="department">Retail Operations</span>
+  </div>
+</header>
+<main class="shell">
+  <div class="intro">
+    <h1>Analytics workspace</h1>
+    <p>Explore store performance, customer activity, and returns from uploaded data.</p>
+  </div>
+  <div class="workspace">
+    <section class="panel conversation" aria-labelledby="conversation-title">
+      <div class="panel-head"><h2 id="conversation-title">Conversation</h2><a id="export-chat" hidden>Download PDF</a></div>
+      <div class="empty">
+        <div>
+          <span class="glyph" aria-hidden="true">▥</span>
+          <h3>Analyze your uploaded tables</h3>
+          <p>Ask a question about your data or use SQL mode to run a calculation directly.</p>
+        </div>
+      </div>
+      <div id="transcript"></div>
+      <form id="ask" class="composer">
+        <label for="question">Ask VoltKart</label>
+        <textarea id="question" rows="2" required placeholder="Ask about your uploaded sources"></textarea>
+        <div class="composer-actions">
+          <select id="query-mode" aria-label="Query input mode">
+            <option value="question">Plain English</option>
+            <option value="sql">SQL</option>
+          </select>
+          <button>Run analysis</button>
+        </div>
+        <details id="schema-panel">
+          <summary>Table schema</summary>
+          <pre id="schema"></pre>
+        </details>
+      </form>
+
+    </section>
+    <section class="panel library" aria-labelledby="sources-title">
+      <div class="panel-head"><h2 id="sources-title">Source library</h2><span id="count" class="count" aria-live="polite"></span></div>
+      <form id="upload">
+        <label for="files">Add sources</label>
+        <p class="hint" id="upload-hint">CSV, PDF, DOCX, TXT and Markdown</p>
+        <input id="files" type="file" accept=".csv,.pdf,.docx,.txt,.md" aria-describedby="upload-hint" multiple required>
+        <button>Upload files</button>
+      </form>
+      <p id="status" role="status"></p>
+      <ul id="sources" aria-label="Uploaded files"></ul>
+    </section>
+  </div>
+</main>
+<script>
+const form = document.querySelector('#upload');
+const files = document.querySelector('#files');
+const button = form.querySelector('button');
+const status = document.querySelector('#status');
+const sources = document.querySelector('#sources');
+const count = document.querySelector('#count');
+const formatter = new Intl.NumberFormat();
+
+async function refreshSources() {
+  const response = await fetch('/api/sources');
+  if (!response.ok) throw new Error('Could not load uploaded sources.');
+  const entries = await response.json();
+  count.textContent = `${entries.length} ${entries.length === 1 ? 'file' : 'files'}`;
+  sources.replaceChildren();
+  if (!entries.length) {
+    const entry = document.createElement('li');
+    entry.className = 'hint';
+    entry.textContent = 'No files uploaded yet.';
+    sources.append(entry);
+  }
+  for (const source of entries) {
+    const entry = document.createElement('li');
+    const format = document.createElement('span');
+    const details = document.createElement('div');
+    const filename = document.createElement('span');
+    const rows = document.createElement('span');
+    format.className = 'format';
+    format.textContent = source.filename.split('.').pop().toUpperCase();
+    filename.className = 'filename';
+    filename.textContent = source.filename;
+    rows.className = 'rows';
+    rows.textContent = source.kind === 'dictionary' ? 'Business definitions' : `${formatter.format(source.row_count)} ${source.row_count === 1 ? 'row' : 'rows'}`;
+    details.append(filename, rows);
+    entry.append(format, details);
+    sources.append(entry);
+  }
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  button.disabled = true;
+  files.disabled = true;
+  status.textContent = 'Uploading…';
+  const errors = [];
+  try {
+    for (const file of files.files) {
+      try {
+        const body = new FormData();
+        body.append('file', file);
+        const response = await fetch('/api/sources', { method: 'POST', body });
+        if (!response.ok) throw new Error((await response.json()).detail || 'Upload failed.');
+      } catch (error) {
+        errors.push(`${file.name}: ${error.message}`);
+      }
+    }
+    await refreshSources();
+    status.textContent = errors.length ? errors.join(' ') : 'Upload complete.';
+    form.reset();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    files.disabled = false;
+  }
+});
+
+refreshSources().catch(error => { status.textContent = error.message; });
+
+const ask = document.querySelector('#ask');
+const transcript = document.querySelector('#transcript');
+const schema = document.querySelector('#schema');
+const chatKey = 'voltkart-table-chat';
+const recoveryId = new URLSearchParams(location.search).get('chat');
+const isChatId = value => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value ?? '');
+const savedChatId = localStorage.getItem(chatKey);
+const chatId = isChatId(recoveryId) ? recoveryId : (isChatId(savedChatId) ? savedChatId : crypto.randomUUID());
+localStorage.setItem(chatKey, chatId);
+const exportChat = document.querySelector('#export-chat');
+exportChat.href = '/api/table-history/' + chatId + '/export';
+
+document.querySelector('#schema-panel').addEventListener('toggle', async event => {
+  if (!event.target.open) return;
+  try {
+    const response = await fetch('/api/table-schema');
+    if (!response.ok) throw new Error('Could not load the table schema.');
+    const tables = Object.entries(await response.json());
+    schema.textContent = tables.map(([name, value]) =>
+      value.file + '\n' + name + '\n' + value.columns.join(', ')
+    ).join('\n\n') || 'Upload a table first.';
+  } catch (error) {
+    schema.textContent = error.message;
+  }
+});
+
+function addTurn(value) {
+  document.querySelector('.empty').hidden = true;
+  const turn = document.createElement('article');
+  const prompt = document.createElement('p');
+  prompt.className = 'prompt';
+  prompt.textContent = value;
+  const result = document.createElement('div');
+  result.setAttribute('aria-live', 'polite');
+  turn.append(prompt, result);
+  transcript.append(turn);
+  return result;
+}
+
+function appendInlineMarkdown(element, text) {
+  const tokens = /(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+  let start = 0;
+  for (const token of text.matchAll(tokens)) {
+    element.append(text.slice(start, token.index));
+    const value = token[0];
+    const size = value.startsWith('**') ? 2 : 1;
+    const tag = value.charCodeAt(0) === 96 ? 'code' : size === 2 ? 'strong' : 'em';
+    const node = document.createElement(tag);
+    node.textContent = value.slice(size, -size);
+    element.append(node);
+    start = token.index + value.length;
+  }
+  element.append(text.slice(start));
+}
+
+function appendMarkdown(root, text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let paragraph = [];
+  let list = null;
+  let listTag = '';
+  const flush = () => {
+    if (!paragraph.length) return;
+    const node = document.createElement('p');
+    appendInlineMarkdown(node, paragraph.join(' '));
+    root.append(node);
+    paragraph = [];
+  };
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+    const item = /^(?:([-+*])|(\d+)\.)\s+(.+)$/.exec(line);
+    if (/^\s*\x60{3}/.test(line)) {
+      flush();
+      list = null;
+      const body = [];
+      while (++index < lines.length && !/^\s*\x60{3}/.test(lines[index])) body.push(lines[index]);
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = body.join('\n');
+      pre.append(code);
+      root.append(pre);
+    } else if (heading) {
+      flush();
+      list = null;
+      const node = document.createElement('h' + Math.min(6, heading[1].length + 2));
+      appendInlineMarkdown(node, heading[2]);
+      root.append(node);
+    } else if (item) {
+      flush();
+      const tag = item[2] ? 'ol' : 'ul';
+      if (!list || listTag !== tag) {
+        listTag = tag;
+        list = document.createElement(tag);
+        list.className = 'answer-list';
+        root.append(list);
+      }
+      const node = document.createElement('li');
+      appendInlineMarkdown(node, item[3]);
+      list.append(node);
+    } else {
+      list = null;
+      if (line.trim()) paragraph.push(line.trim());
+      else flush();
+    }
+  }
+  flush();
+}
+
+function renderAnswer(result, answer) {
+  result.replaceChildren();
+  exportChat.hidden = false;
+  if (answer.message) {
+    appendMarkdown(result, answer.message);
+  }
+  for (const claim of answer.claims || []) {
+    const paragraph = document.createElement('div');
+    appendMarkdown(paragraph, claim.text);
+    const citation = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = [claim.filename, claim.date || 'Date unavailable', claim.location].join(' · ');
+    const quote = document.createElement('blockquote');
+    quote.textContent = claim.quote;
+    citation.append(label, quote);
+    result.append(paragraph, citation);
+  }
+  if (answer.assumption) {
+    const assumption = document.createElement('p');
+    assumption.textContent = 'Calculation assumption: ' + answer.assumption;
+    result.append(assumption);
+  }
+  if (answer.rows.length) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'table-wrap';
+    const table = document.createElement('table');
+    const header = table.createTHead().insertRow();
+    for (const label of answer.columns) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = label;
+      header.append(cell);
+    }
+    const body = table.createTBody();
+    for (const values of answer.rows) {
+      const row = body.insertRow();
+      for (const value of values) row.insertCell().textContent = value ?? '—';
+    }
+    wrapper.append(table);
+    result.append(wrapper);
+    if (!answer.truncated) {
+      const count = document.createElement("p");
+      count.className = "hint";
+      count.textContent = answer.rows.length + (answer.rows.length === 1 ? " result row" : " result rows");
+      result.append(count);
+    }
+  } else if (!answer.message && !(answer.claims || []).length) {
+    const empty = document.createElement('p');
+    empty.textContent = 'No matching rows in the uploaded tables.';
+    result.append(empty);
+  }
+  if (answer.truncated) result.append('Showing the first 100 rows.');
+  for (const query of answer.computations || []) {
+    const evidence = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = query.sources.join(', ');
+    const code = document.createElement('pre');
+    code.textContent = query.sql;
+    evidence.append(label, code);
+    result.append(evidence);
+  }
+  if (!answer.sources.length) return;
+  const citation = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Sources and SQL';
+  const files = document.createElement('p');
+  files.textContent = answer.sources.join(', ');
+  const sql = document.createElement('pre');
+  sql.textContent = answer.sql;
+  citation.append(summary, files);
+  if (answer.dictionaries.length) {
+    const definitions = document.createElement('p');
+    definitions.textContent = 'Definitions supplied: ' + answer.dictionaries.join(', ');
+    citation.append(definitions);
+  }
+  citation.append(sql);
+  result.append(citation);
+}
+
+async function restoreHistory() {
+  const button = ask.querySelector('button');
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/table-history/' + chatId);
+    if (!response.ok) throw new Error('Could not restore the conversation.');
+    for (const turn of await response.json()) renderAnswer(addTurn(turn.prompt), turn.answer);
+  } catch (error) {
+    addTurn('Conversation history').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+restoreHistory();
+
+ask.addEventListener('submit', async event => {
+  event.preventDefault();
+  const field = document.querySelector('#question');
+  const mode = document.querySelector('#query-mode').value;
+  const value = field.value.trim();
+  if (!value) return;
+  const button = ask.querySelector('button');
+  button.disabled = true;
+  const result = addTurn(value);
+  result.textContent = 'Running analysis…';
+  try {
+    const response = await fetch('/api/table-answer', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({[mode]: value, chat_id: chatId})
+    });
+    const answer = await response.json();
+    if (!response.ok) throw new Error(answer.detail || 'Analysis failed.');
+    renderAnswer(result, answer);
+    if (field.value.trim() === value) field.value = '';
+  } catch (error) {
+    result.textContent = error.message;
+    exportChat.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
