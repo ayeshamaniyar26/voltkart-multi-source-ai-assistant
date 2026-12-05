@@ -115,3 +115,10 @@ Q11 returned the correct Ananya Rao answer and citation. Q12 returned HTTP 422 b
 18. Turn web search on and ask the same question, then: How does that compare with VoltKart's smartphone return window? **Optional and skipped.**
 19. Switch from Chat 2 back to Chat 1 and ask: Show the result of my first question as a bar chart of the top 5 stores. **Optional and skipped.**
 20. Restart the backend, reopen Chat 2, and ask: Summarize what we discussed so far.
+## Deployment and GitHub review
+
+Live Gemini accepted a synthetic request. Current regressions passed 22 tests. Follow-up auditing corrected decimal division in generated SQLite, separate primary and secondary frequency rankings, grouped metrics routing, and preservation of verified SQL scope in hybrid conclusions. The question-by-question evidence is in EVALUATION_CHECKLIST.md.
+
+The Render configuration was exercised locally in hosted mode, including Basic authentication, same-origin upload, a dedicated mock mount path, health checks, and storage after a change of process ID. This verifies app behavior locally. A Render service and a shared URL have not been created. The cost and setup steps are in DEPLOYMENT.md.
+
+Local Git commits were prepared on codex/submission-ready. GitHub returned 404 for the named repository, and the connected account was tanujaratan. Remote branch state and write access could not be verified. No files were pushed.
