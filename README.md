@@ -37,8 +37,8 @@ The automated regression suite uses temporary databases and does not require a r
 
 - Hosted planning shares the prompt, selected schema categories, document evidence, and recent answer excerpts with the configured model when relevant. Use a local model for data that must remain on your machine.
 - SQL is run in SQLite. Model-generated filters and joins can still be wrong. Review the generated query against the supplied definitions.
-- Document retrieval uses bounded lexical matching and model comparison of dated excerpts. The app validates quotes against extracted text. Scanned PDFs require searchable text or OCR performed before upload.
-- The app targets a local, single-user workspace. It has no team authentication or deployment configuration. Charts, web search, and the multi-chat UI are pending. The browser supports a safe Markdown subset for headings, emphasis, lists and code. React is not required by the assignment.
+- Document retrieval uses sparse lexical vectors and bounded retrieval and model comparison of dated excerpts. The app validates quotes against extracted text. Scanned PDFs require searchable text or OCR performed before upload.
+- The app targets a local, single-user workspace. The hosted demo supports a shared reviewer password. Team accounts and source isolation across users are outside this workspace model. The browser supports a safe Markdown subset for headings, emphasis, lists and code. React is not required by the assignment.
 - Groq's free tier can rate-limit a batch of consecutive evaluation questions. With either GPT-OSS model configured, VoltKart tries the other GPT-OSS model on HTTP 429. Each new request starts with the configured primary model. Both models use the same Groq key and can be throttled. Set CHAT_MODEL_FALLBACK to override the automatic choice, or set it to an empty value to disable switching.
 
 ## Optional Google Gemini fallback
@@ -53,8 +53,16 @@ template.
 
 ## Evaluation exports
 
-Use the exact prompts from the brief. Run Q1–Q14 in one conversation, restart the backend, then use the same chat for Q20. Download the verified conversation as evaluation/chat1.pdf. The single-chat rule applies. Chat2 and Chat3 are not required for this implementation.
+The repository includes [Chat 1](evaluation/chat1.pdf) for Q1–Q5, Q15–Q16 and Q19, [Chat 2](evaluation/chat2.pdf) for Q6–Q14 and the Q20 restart check, and [Chat 3](evaluation/chat3.pdf) for Q17. Chat 3 is partial while Q18 awaits a live Tavily key. Open each saved chat and choose **Download PDF** to reproduce the export.
 
 ## Hosted reviewer demo
 
 See [Deployment](DEPLOYMENT.md) for the single-service Render configuration, protected workspace, persistent SQLite storage, build commands and current cost references.
+
+## Workspace tools
+
+- Use **New chat** and the conversation list to create or switch saved chats. Deletion asks for confirmation. File uploads are shared by all chats, and removing a source leaves previously saved citations in chat history.
+- Upload from the source library or drop files anywhere on the page. Questions show progress as the server plans, queries, and retrieves evidence.
+- Ask for a bar, line, or pie chart based on the uploaded tables. Charts use executed SQL values and appear in the chat PDF. The result table and SQL remain available for verification.
+- Set TAVILY_API_KEY to enable optional per-question web search. A checked toggle sends the question to Tavily and adds verified excerpts with their URLs. A cleared toggle performs no search. The PDF records the toggle state and sources.
+- For the multiple-chat evaluation, use separate saved chats as specified in the assignment.
