@@ -9,7 +9,8 @@
 | Mixed sources and citations | Verified SQL rows and evidence IDs with extract-backed quotes | Q13–Q14, missing-source test, citation regression test |
 | Conversation memory | SQLite turns, per-browser ID and cookie fallback | Q2, browser refresh, independent backend process restart, Q20 |
 | Chat PDF export | Browser download and timestamped export from persisted turns | PDF text inspection, visual browser download, export regression test |
-| Optional web search, multiple chats UI, charts | Per-message Tavily toggle, isolated saved chats, bar/line/pie | Q15–Q17 and Q19 verified. Q18 awaits a Tavily key. |
+| Multiple chats and charts | Named isolated saved chats, bar/line/pie | Q15–Q16 and Q19 verified. |
+| Web search | Not implemented | Q17 and Q18 are not applicable. |
 | Secret handling | Local ignored `.env` and checked-in template | Setup review and SQL read-only checks |
 
-See FINAL_AUDIT_REPORT.md for the requirement statuses, source references and actual evaluation results.
+See docs/FINAL_VERIFICATION_REPORT.md for the requirement statuses, source references and actual evaluation results.

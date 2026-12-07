@@ -18,7 +18,7 @@ The workspace supports formatted chat, CSV/PDF/DOCX/TXT upload, joined table que
 
 ## 5. Bonus features
 
-Saved conversations, bar/line/pie charts and an optional per-question Tavily toggle are implemented. The toggle requires provider configuration. Excel export is an additional enhancement.
+Saved conversations and bar, line and pie charts are implemented. Excel export is an additional enhancement.
 
 ## 6. Technology stack
 
@@ -27,7 +27,7 @@ Saved conversations, bar/line/pie charts and an optional per-question Tavily tog
 | Browser | HTML, CSS, JavaScript and Canvas |
 | API | Python, FastAPI, Uvicorn and python-multipart |
 | Data and retrieval | SQLite, pypdf, python-docx and sparse lexical ranking |
-| Models and web | OpenAI-compatible chat endpoint, Groq fallback, optional Gemini, optional Tavily |
+| Models | OpenAI-compatible chat endpoint, Groq fallback, optional Gemini |
 | Downloads | ReportLab and openpyxl |
 | Testing | pytest, FastAPI TestClient and Edge browser checks |
 
@@ -42,10 +42,8 @@ flowchart LR
     DB --> Plan
     Plan --> SQL[Read-only SQL and chart data]
     Plan --> Docs[Dated document excerpts]
-    Plan --> Web[Optional Tavily evidence]
     SQL --> Answer[Answer and citations]
     Docs --> Answer
-    Web --> Answer
     Answer --> DB
     Answer --> UI
     DB --> Downloads[PDF and Excel downloads]
@@ -60,7 +58,7 @@ index.html               Browser workspace
 app.py                   FastAPI routes, storage and orchestration
 table_engine.py          Schema profiling, model calls and read-only SQL
 document_engine.py       Text extraction, retrieval and citation validation
-workspace_features.py    Chart preparation and optional web evidence
+workspace_features.py    Chart preparation
 chat_export.py           PDF export
 excel_export.py          Excel export
 tests/                   Regression suite
@@ -79,7 +77,7 @@ FastAPI serves the frontend directly, so one server handles both layers.
 
 ## 10. Backend
 
-`app.py` validates uploads, handles chat and source operations, streams progress, runs analysis, stores turns and serves downloads. The same-origin checks and hosted reviewer password protect the intended single-workspace deployment.
+`app.py` validates uploads, handles chat and source operations, streams progress, runs analysis, stores turns and serves downloads. Same-origin checks protect the local single-workspace operations.
 
 ## 11. AI and model integration
 
@@ -99,7 +97,7 @@ Use the source library or drag and drop CSVs. The planner receives the uploaded 
 
 ## 15. Citations
 
-Document facts list filename, date, page or section, and a supporting quote. Table facts expose the executed SQL and source filenames under **Sources and SQL**. Verified web excerpts include source titles and URLs. When evidence is unavailable the app can abstain.
+Document facts list filename, date, page or section, and a supporting quote. Table facts expose the executed SQL and source filenames under **Sources and SQL**. When evidence is unavailable the app can abstain.
 
 ## 16. Conversation memory
 
@@ -107,19 +105,19 @@ The backend saves each question and answer in SQLite. Follow-up planning uses th
 
 ## 17. Multiple chats
 
-Create, search, reopen or remove conversations through **Chats**. Chat history is scoped to a chat UUID. Uploaded sources are shared across chats in the same workspace.
+Create, rename, search, reopen or remove conversations through **Chats**. Chat history is scoped to a chat UUID. Uploaded sources are shared across chats in the same workspace.
 
 ## 18. PDF export
 
-**Download PDF** exports the active conversation with ordered messages, timestamps, citations, SQL, charts and the per-message web setting. See `chat_export.py`.
+**Download PDF** exports the active conversation with ordered messages, timestamps, citations, SQL, and charts. See `chat_export.py`.
 
 ## 19. Excel export
 
 **Download Excel** appears when the active chat contains a complete SQL result. Each qualifying result gets a worksheet. **Sources and SQL** records provenance and computation. The workbook preserves numeric types, keeps text literal and omits results truncated by the row cap. See `excel_export.py`.
 
-## 20. Web search
+## 20. Assignment bonus scope
 
-With `TAVILY_API_KEY` configured, turn on **Web search** for the next plain-English question. A cleared toggle skips Tavily. The provider path was tested with controlled responses. The live Q18 export still requires a configured key.
+**Web Search: Not implemented.** The original optional Q17 and Q18 are not applicable.
 
 ## 21. Charts
 
@@ -130,10 +128,10 @@ Ask for a bar, line or pie chart. The chart uses rows from executed SQL. The tit
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/`, `/healthz` | Workspace and process health |
-| GET | `/api/sources`, `/api/table-schema`, `/api/capabilities` | Source list, schemas and available features |
+| GET | `/api/sources`, `/api/table-schema` | Source list and schemas |
 | POST, DELETE | `/api/sources` | Upload or remove a source |
 | GET, POST | `/api/chats` | List or create chats |
-| DELETE | `/api/chats/{chat_id}` | Remove a chat |
+| PATCH, DELETE | `/api/chats/{chat_id}` | Rename or remove a chat |
 | POST | `/api/table-answer`, `/api/table-answer/stream` | Run a question or SQL, with optional streamed progress |
 | GET | `/api/table-history/{chat_id}` | Restore saved turns |
 | GET | `/api/table-history/{chat_id}/export` | Download chat PDF |
@@ -143,7 +141,7 @@ Open [local API docs](http://127.0.0.1:8000/docs) after starting the app.
 
 ## 23. Storage
 
-The default database is `data/sources.db`. SQLite stores uploaded table rows, `uploads` metadata, `dictionaries`, extracted `documents`, saved `workspace_chats` and `table_turns`. Local data and credentials are ignored by Git.
+The default database is `data/sources.db`. SQLite stores uploaded table rows, `uploads` metadata, `dictionaries`, extracted `documents`, saved `workspace_chats`, `chat_titles` and `table_turns`. Local data and credentials are ignored by Git.
 
 ## 24. Installation
 
@@ -164,11 +162,9 @@ Copy-Item .env.example .env
 | `CHAT_MODEL_URL`, `CHAT_MODEL_NAME`, `CHAT_MODEL_KEY` | Primary endpoint, model and authentication |
 | `CHAT_MODEL_FALLBACK` | Override the alternate Groq model |
 | `GEMINI_API_KEY`, `GEMINI_MODEL_NAME` | Independent optional fallback |
-| `TAVILY_API_KEY` | Optional live web evidence |
 | `VOLTKART_DATABASE` | Override the SQLite database path |
-| `VOLTKART_PUBLIC_ORIGIN`, `VOLTKART_DEMO_PASSWORD` | Hosted origin and reviewer access |
 
-Keep secrets in local `.env` or the hosting environment. Restart Uvicorn after changing configuration.
+Keep secrets in the ignored local `.env`. Restart Uvicorn after changing configuration.
 
 ## 26. Running locally
 
@@ -176,7 +172,7 @@ Keep secrets in local `.env` or the hosting environment. Restart Uvicorn after c
 .\.venv\Scripts\python.exe -m uvicorn app:app --env-file .env
 ```
 
-Open [VoltKart](http://127.0.0.1:8000). Upload the six CSVs, eight dated documents and dictionary from the separately supplied assignment bundle. Ask a question in **Plain English** or run a read-only query in **SQL** mode.
+Open [VoltKart](http://127.0.0.1:8000). There is one process for frontend and backend and no frontend dependency install. Extract the separately supplied assignment bundle. Upload all six CSVs, including `order_items.csv`, the eight dated documents and `DATA_DICTIONARY.md`. Wait for the source library to list 15 files. The source bundle is supplied with the assignment. Ask a question in **Plain English** or run a read-only query in **SQL** mode.
 
 ## 27. Testing
 
@@ -189,16 +185,16 @@ The suite uses isolated databases and controlled model responses. Live evaluatio
 
 ## 28. Evaluation workflow
 
-Use the assignment wording and chat grouping. [Chat 1](evaluation/chat1.pdf) covers Q1–Q5, Q15–Q16 and Q19. [Chat 2](evaluation/chat2.pdf) covers Q6–Q14 and Q20. [Chat 3](evaluation/chat3.pdf) contains Q17 only. After configuring Tavily, rerun its web-on question and follow-up before re-exporting Chat 3. The archived run matched all 19 executable checks. See the [evaluation checklist](EVALUATION_CHECKLIST.md) and [final audit](FINAL_AUDIT_REPORT.md).
+Use the exact questions and chat grouping in the [interview guide](docs/INTERVIEW_TESTING_GUIDE.md). The three historical PDFs under [evaluation](evaluation/) are preserved. Q17 and Q18 are not applicable in the current build. See the [final verification report](docs/FINAL_VERIFICATION_REPORT.md) for the current rerun and PDF cross-check.
 
-## 29. Deployment
+## 29. Local storage and restart
 
-The app can run as one service. Set the public origin and reviewer password and mount a persistent SQLite path for a hosted demo. See [Render setup](DEPLOYMENT.md). The assignment requires local setup instructions and accessible repository and video links.
+Uvicorn creates the SQLite metadata tables automatically. Upload the original sample files to populate the database. Keep using the same database path across restarts. A fresh clone starts with an empty source library.
 
 ## 30. Limitations
 
-Model planning can choose an incorrect join or misinterpret a policy, so review its displayed evidence. Scanned PDFs require prior OCR. Lexical ranking can miss paraphrases. Hosted model calls receive relevant question context. The app supports one trusted workspace and model quotas can interrupt live evaluation.
+Model planning can choose an incorrect join or misinterpret a policy, so review its displayed evidence. Scanned PDFs require prior OCR. Lexical ranking can miss paraphrases. Configured model calls receive relevant question context. The app supports one trusted workspace and model quotas can interrupt live evaluation.
 
 ## 31. Conclusion
 
-VoltKart pairs reproducible SQL and dated evidence with persistent chat and reviewable exports. See the [requirements matrix](REQUIREMENTS.md), [project report](docs/PROJECT_REPORT.pdf) and [audit](FINAL_AUDIT_REPORT.md) for verification and remaining submission steps.
+VoltKart pairs reproducible SQL and dated evidence with persistent chat and reviewable exports. See the [requirements matrix](REQUIREMENTS.md), [project report](docs/PROJECT_REPORT.pdf) and [verification report](docs/FINAL_VERIFICATION_REPORT.md) for verification and remaining submission steps.
