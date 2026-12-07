@@ -338,11 +338,14 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 and words & {"tables", "data", "records", "csv", "orders", "order", "transactions"}
             )
             require_hybrid = bool(sources and evidence and (transaction or closure or explicit_comparison))
-            objective = ""
+            nested_frequency = "most common" in question.casefold() and question.casefold().count("most") > 1
+            objective = ("Use two independent GROUP BY stages. First count and select the leading entity "
+                         "without grouping by its secondary attribute, then rank attribute counts within that entity."
+                         if nested_frequency else "")
             if closure:
                 objective = ("Count activity for the particular location and notice dates, "
                              "grouped by channel and status whenever those fields exist. "
-                             "A single total is insufficient to distinguish on-site activity from online activity.")
+                             "A single total is insufficient to distinguish on-site activity from online activity. Count distinct transaction IDs, never item rows. Avoid joins to line items and omit monetary figures.")
             elif transaction:
                 objective = ("Look up the transaction identifier verbatim and return the matching person, "
                              "membership or eligibility attributes, item category and status when present. "
@@ -386,9 +389,13 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 try:
                     if references and not sql_uses_references(sql, references):
                         raise QueryError("SQL did not use the verified follow-up reference.")
+                    if nested_frequency and len(re.findall(r"\bGROUP\s+BY\b", sql, re.I)) < 2:
+                        raise QueryError("The query must use separate frequency aggregations.")
+                    if closure and re.search(r"\bJOIN\b", sql, re.I) and not re.search(r"\bCOUNT\s*\(\s*DISTINCT\b", sql, re.I):
+                        raise QueryError("Joined closure queries must count distinct transaction IDs.")
                     answer.update(run_select(DATABASE, real_literal_division(sql), sources))
                 except QueryError as error:
-                    if not any(issue in str(error) for issue in ("no such column:", "no such table:", "syntax error", "follow-up reference")):
+                    if not any(issue in str(error) for issue in ("no such column:", "no such table:", "syntax error", "follow-up reference", "separate frequency aggregations", "distinct transaction IDs")):
                         raise
                     correction = (
                         objective + " Correct the previous SQL using the supplied schema. "
@@ -401,6 +408,10 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                         raise error
                     if references and not sql_uses_references(sql, references):
                         raise QueryError("I could not build a query for the verified follow-up reference.")
+                    if nested_frequency and len(re.findall(r"\bGROUP\s+BY\b", sql, re.I)) < 2:
+                        raise QueryError("The query must use separate frequency aggregations.")
+                    if closure and re.search(r"\bJOIN\b", sql, re.I) and not re.search(r"\bCOUNT\s*\(\s*DISTINCT\b", sql, re.I):
+                        raise QueryError("Joined closure queries must count distinct transaction IDs.")
                     answer.update(run_select(DATABASE, real_literal_division(sql), sources))
                 answer["assumption"] = str(decision.get("assumption") or "")[:800]
                 answer["dictionaries"] = list(dictionaries)

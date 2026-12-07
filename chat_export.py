@@ -10,7 +10,8 @@ def conversation_pdf(turns):
     styles = getSampleStyleSheet()
     blocks = [Paragraph("VoltKart conversation", styles["Title"])]
     def paragraph(text, style="BodyText"):
-        blocks.append(Paragraph(escape(str(text)).replace("\n", "<br/>"), styles[style]))
+        normalized = str(text).translate({0x2010: "-", 0x2011: "-", 0x202F: " ", 0x2009: " ", 0x2212: "-"})
+        blocks.append(Paragraph(escape(normalized).replace("\n", "<br/>"), styles[style]))
     for turn in turns:
         answer = turn["answer"]
         paragraph(f"User · {turn['created_at']} UTC", "Heading3")
