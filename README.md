@@ -115,15 +115,11 @@ Create, rename, search, reopen or remove conversations through **Chats**. Chat h
 
 **Download Excel** appears when the active chat contains a complete SQL result. Each qualifying result gets a worksheet. **Sources and SQL** records provenance and computation. The workbook preserves numeric types, keeps text literal and omits results truncated by the row cap. See `excel_export.py`.
 
-## 20. Assignment bonus scope
-
-**Web Search: Not implemented.** The original optional Q17 and Q18 are not applicable.
-
-## 21. Charts
+## 20. Charts
 
 Ask for a bar, line or pie chart. The chart uses rows from executed SQL. The title, relevant axis labels, underlying values and query citation support review. Charts also appear in the PDF.
 
-## 22. API endpoints
+## 21. API endpoints
 
 | Method | Route | Purpose |
 |---|---|---|
@@ -139,11 +135,11 @@ Ask for a bar, line or pie chart. The chart uses rows from executed SQL. The tit
 
 Open [local API docs](http://127.0.0.1:8000/docs) after starting the app.
 
-## 23. Storage
+## 22. Storage
 
 The default database is `data/sources.db`. SQLite stores uploaded table rows, `uploads` metadata, `dictionaries`, extracted `documents`, saved `workspace_chats`, `chat_titles` and `table_turns`. Local data and credentials are ignored by Git.
 
-## 24. Installation
+## 23. Installation
 
 In Windows PowerShell with Python 3.11 or newer:
 
@@ -155,7 +151,7 @@ py -m venv .venv
 Copy-Item .env.example .env
 ```
 
-## 25. Environment configuration
+## 24. Environment configuration
 
 | Setting | Use |
 |---|---|
@@ -166,7 +162,7 @@ Copy-Item .env.example .env
 
 Keep secrets in the ignored local `.env`. Restart Uvicorn after changing configuration.
 
-## 26. Running locally
+## 25. Running locally
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app:app --env-file .env
@@ -174,7 +170,7 @@ Keep secrets in the ignored local `.env`. Restart Uvicorn after changing configu
 
 Open [VoltKart](http://127.0.0.1:8000). There is one process for frontend and backend and no frontend dependency install. Extract the separately supplied assignment bundle. Upload all six CSVs, including `order_items.csv`, the eight dated documents and `DATA_DICTIONARY.md`. Wait for the source library to list 15 files. The source bundle is supplied with the assignment. Ask a question in **Plain English** or run a read-only query in **SQL** mode.
 
-## 27. Testing
+## 26. Testing
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
@@ -183,18 +179,18 @@ Open [VoltKart](http://127.0.0.1:8000). There is one process for frontend and ba
 
 The suite uses isolated databases and controlled model responses. Live evaluation also used the configured model, independent CSV arithmetic, original document passages and an actual backend restart.
 
-## 28. Evaluation workflow
+## 27. Evaluation workflow
 
-Use the [file upload guide](docs/FILE_UPLOAD_TESTING_GUIDE.md) to select the sample files and the [manual testing guide](docs/MANUAL_TESTING_GUIDE.md) for copy-ready prompts and expected answers. The [interview guide](docs/INTERVIEW_TESTING_GUIDE.md) covers the demonstration. The [evaluation folder](evaluation/) contains the table and policy transcripts and a [Chat 3 isolation demo](evaluation/chat3.pdf). Q17 and Q18 are not applicable in the current build. See the [final verification report](docs/FINAL_VERIFICATION_REPORT.md) for the current rerun and PDF cross-check.
+Use the [file upload guide](docs/FILE_UPLOAD_TESTING_GUIDE.md) to select the sample files and the [manual testing guide](docs/MANUAL_TESTING_GUIDE.md) for copy-ready prompts and expected answers. The [interview guide](docs/INTERVIEW_TESTING_GUIDE.md) covers the demonstration. The [evaluation folder](evaluation/) contains the table and policy transcripts and a [Chat 3 isolation demo](evaluation/chat3.pdf). See the [final verification report](docs/FINAL_VERIFICATION_REPORT.md) for the current rerun and PDF cross-check.
 
-## 29. Local storage and restart
+## 28. Local storage and restart
 
 Uvicorn creates the SQLite metadata tables automatically. Upload the original sample files to populate the database. Keep using the same database path across restarts. A fresh clone starts with an empty source library.
 
-## 30. Limitations
+## 29. Limitations
 
 Model planning can choose an incorrect join or misinterpret a policy, so review its displayed evidence. Scanned PDFs require prior OCR. Lexical ranking can miss paraphrases. Configured model calls receive relevant question context. The app supports one trusted workspace and model quotas can interrupt live evaluation.
 
-## 31. Conclusion
+## 30. Conclusion
 
 VoltKart pairs reproducible SQL and dated evidence with persistent chat and reviewable exports. See the [requirements matrix](REQUIREMENTS.md), [project report](docs/PROJECT_REPORT.pdf) and [verification report](docs/FINAL_VERIFICATION_REPORT.md) for verification and remaining submission steps.
