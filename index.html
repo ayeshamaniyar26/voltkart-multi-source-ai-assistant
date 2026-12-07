@@ -71,6 +71,66 @@ details { margin-top: 10px; }
 summary { cursor: pointer; color: var(--accent); font-weight: 650; }
 pre { padding: 10px; background: #f3f7f5; border-radius: 8px; }
 .answer-list { padding-left: 1.4rem; margin-block: .45rem; list-style: revert; } .answer-list li { padding: 0; border: 0; display: list-item; }
+:root { --ink:#302337; --muted:#695a70; --line:#eadce8; --mint:#f1e5f4; --accent:#6c3c77; }
+body { min-height:100vh; padding:22px; background:radial-gradient(ellipse at 15% 0%,#f3dce9,transparent 62%),linear-gradient(130deg,#e5c6e2,#d99faf 90%); font:14px/1.55 "Segoe UI",system-ui,sans-serif; }
+.shell { width:min(1460px,100%); }
+header { background:none; color:var(--ink); }
+.brand { min-height:55px; margin-bottom:15px; }
+.mark,.glyph { background:#754685; color:#fff; border-radius:14px; }
+.mark { box-shadow:0 4px 12px #63326735; }
+.divider { border-color:#a674a480; }
+.department { color:#583c5c; }
+main { padding:0; }
+.intro { margin-bottom:17px; }
+.intro h1 { font-size:clamp(23px,3vw,31px); letter-spacing:-.045em; }
+.intro p { margin-top:4px; color:#513e55; }
+.workspace { grid-template-columns:72px minmax(175px,225px) minmax(0,1fr) minmax(235px,285px); gap:14px; margin:0; align-items:start; }
+.panel,.rail { border-radius:21px; border:1px solid #ffffff75; box-shadow:0 9px 25px #69396120; }
+.rail { background:#763e7770; display:grid; justify-items:center; align-content:start; gap:12px; padding:15px 7px; }
+.rail a { display:grid; justify-items:center; gap:4px; width:100%; border-radius:12px; padding:9px 2px; color:#341d39; text-decoration:none; font-weight:700; font-size:10px; background:#ffffff67; }
+.rail a:hover,.rail a:focus-visible { background:#fff3fc; }
+.rail span { font-size:19px; line-height:1; }
+.starters { background:#fff6fa; }
+.starter-list { padding:10px; display:grid; gap:7px; }
+.starter-list button { text-align:left; font-weight:600; color:var(--ink); background:#fff; border:1px solid #eedeea; line-height:1.35; padding:10px; }
+.starter-list button:hover { background:#f4e6f2; }
+.panel-head { min-height:56px; background:#fff9fc; padding:13px 17px; }
+.conversation { min-width:0; display:flex; flex-direction:column; min-height:620px; }
+.conversation .panel-head { background:#fff; }
+#export-chat { color:var(--accent); font-weight:700; text-underline-offset:3px; }
+.empty { flex:1; min-height:315px; background:radial-gradient(ellipse at 50% 18%,#f9e7ef,white 67%); }
+.glyph { background:#f4e3f4; color:#673e76; }
+#transcript { min-width:0; flex:1; max-height:60vh; overflow:auto; }
+#transcript article { border:none; padding:13px 18px; }
+#transcript article > div { background:#f7eef8; border:1px solid #efe1f1; border-radius:4px 16px 16px 16px; padding:12px 14px; width:fit-content; max-width:100%; overflow-wrap:anywhere; }
+.prompt { margin-left:auto; width:fit-content; max-width:90%; background:#f9dfdc; border-radius:16px 4px 16px 16px; }
+.composer { background:#fff7fb; border-color:var(--line); padding:12px 16px; }
+textarea { border-radius:13px; color:var(--ink); }
+textarea::placeholder { color:#74657a; }
+button { border-radius:10px; }
+button:hover:not(:disabled) { filter:brightness(.94); }
+:focus-visible { outline-color:#a464aa; }
+.library { background:#fdf0f7; min-width:0; }
+.library form { margin:12px; background:#fff7fb; border-color:#d2aacb; padding:10px; }
+.library li { background:#fff9fc; border:none; border-radius:10px; padding:7px; margin-bottom:6px; }
+.library #sources { max-height:44vh; overflow:auto; margin:0 12px 12px; }
+.count,.format,th,pre { background:#f1e3f3; color:#563064; }
+input::file-selector-button { border-color:#d0afd0; }
+@media(max-width:1100px){
+ .workspace { grid-template-columns:60px minmax(0,1fr) minmax(220px,275px); }
+ .starters { display:none; }
+}
+@media(max-width:710px){
+ body { padding:12px; }
+ .workspace { grid-template-columns:minmax(0,1fr); }
+ .rail { grid-template-columns:1fr 1fr; gap:8px; padding:6px; border-radius:12px; }
+ .rail a { display:flex; align-items:center; justify-content:center; gap:6px; padding:7px; font-size:12px; }
+ .rail span { font-size:14px; }
+ .library { grid-row:auto; }
+ .conversation { min-height:0; }
+ .empty { min-height:205px; }
+ #transcript { max-height:55vh; }
+}
 </style>
 </head>
 <body>
@@ -88,6 +148,18 @@ pre { padding: 10px; background: #f3f7f5; border-radius: 8px; }
     <p>Explore store performance, customer activity, and returns from uploaded data.</p>
   </div>
   <div class="workspace">
+    <nav class="rail" aria-label="Workspace">
+      <a href="#conversation-title"><span aria-hidden="true">◉</span>Chat</a>
+      <a href="#sources-title"><span aria-hidden="true">▤</span>Sources</a>
+    </nav>
+    <aside class="panel starters" aria-labelledby="starters-title">
+      <div class="panel-head"><h2 id="starters-title">Start a question</h2></div>
+      <div class="starter-list">
+        <button type="button">Which store had the highest revenue in 2025, and who manages it?</button>
+        <button type="button">What is the total refund amount by region?</button>
+        <button type="button">What is the return window for Gold members?</button>
+      </div>
+    </aside>
     <section class="panel conversation" aria-labelledby="conversation-title">
       <div class="panel-head"><h2 id="conversation-title">Conversation</h2><a id="export-chat" hidden>Download PDF</a></div>
       <div class="empty">
@@ -129,6 +201,15 @@ pre { padding: 10px; background: #f3f7f5; border-radius: 8px; }
   </div>
 </main>
 <script>
+document.querySelector('.starter-list').addEventListener('click', event => {
+  const starter = event.target.closest('button');
+  if (!starter) return;
+  const field = document.querySelector('#question');
+  document.querySelector('#query-mode').value = 'question';
+  field.value = starter.textContent;
+  field.focus();
+});
+
 const form = document.querySelector('#upload');
 const files = document.querySelector('#files');
 const button = form.querySelector('button');
