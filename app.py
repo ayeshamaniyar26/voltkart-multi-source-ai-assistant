@@ -458,6 +458,15 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     if widened and isinstance(extracted.get("conclusion"), str):
                         answer["claims"] = widened
                         conclusion = extracted["conclusion"]
+                if multipart and answer["claims"] and len({claim["location"] for claim in answer["claims"]}) < 2:
+                    clauses = re.split(r"\band\s+(?=(?:what|is|does|who|how|would|can)\b)", question, maxsplit=1, flags=re.I)
+                    additional = explain("Answer the hypothetical condition independently: " + clauses[1]
+                                         + "\nOriginal question for context: " + question, evidence, table_result)
+                    extra = validated_claims(additional, evidence)
+                    clarification = additional.get("conclusion")
+                    if extra and isinstance(clarification, str) and clarification.strip():
+                        answer["claims"].extend(claim for claim in extra if claim not in answer["claims"])
+                        conclusion = (conclusion or "") + " " + clarification
                 if answer["claims"] and answer["rows"] and isinstance(conclusion, str) and conclusion.strip():
                     answer["message"] = conclusion[:1500]
                 else:
