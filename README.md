@@ -185,7 +185,7 @@ The suite uses isolated databases and controlled model responses. Live evaluatio
 
 ## 28. Evaluation workflow
 
-Use the [file upload guide](docs/FILE_UPLOAD_TESTING_GUIDE.md) to select the sample files and the [manual testing guide](docs/MANUAL_TESTING_GUIDE.md) for copy-ready prompts and expected answers. The [interview guide](docs/INTERVIEW_TESTING_GUIDE.md) covers the demonstration. The three historical PDFs under [evaluation](evaluation/) are preserved. Q17 and Q18 are not applicable in the current build. See the [final verification report](docs/FINAL_VERIFICATION_REPORT.md) for the current rerun and PDF cross-check.
+Use the [file upload guide](docs/FILE_UPLOAD_TESTING_GUIDE.md) to select the sample files and the [manual testing guide](docs/MANUAL_TESTING_GUIDE.md) for copy-ready prompts and expected answers. The [interview guide](docs/INTERVIEW_TESTING_GUIDE.md) covers the demonstration. The [evaluation folder](evaluation/) contains the table and policy transcripts and a [Chat 3 isolation demo](evaluation/chat3.pdf). Q17 and Q18 are not applicable in the current build. See the [final verification report](docs/FINAL_VERIFICATION_REPORT.md) for the current rerun and PDF cross-check.
 
 ## 29. Local storage and restart
 

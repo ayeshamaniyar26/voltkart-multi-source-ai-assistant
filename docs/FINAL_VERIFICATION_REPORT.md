@@ -62,7 +62,7 @@ I extracted ordered turns and visually reviewed the three **published originals*
 | 19 | Top five 2025 stores in the original question’s scope | Matching five totals and bar chart | Matching five totals after switching contexts | Yes, cited SQL preserves 2025 and Delivered scope | PASS |
 | 20 | Reopen Chat 2 after restart and summarize | Prior questions and supporting evidence | Same nine earlier turns restored and summarized after a new process started | Yes, saved source quotes and computations | PASS |
 
-The new downloads are clearly labeled [Chat 1 recheck](../evaluation/recheck/chat1.pdf) and [Chat 2 recheck](../evaluation/recheck/chat2.pdf). The [three original PDFs](../evaluation/) are separate.
+The new downloads are clearly labeled [Chat 1 recheck](../evaluation/recheck/chat1.pdf) and [Chat 2 recheck](../evaluation/recheck/chat2.pdf). The current [Chat 3 isolation demo](../evaluation/chat3.pdf) records an empty history before a fresh query, then shows 68 cancelled and 832 delivered orders. The counts were checked directly against the source CSV. The previous Chat 3 transcript remains in Git history.
 
 ## Bugs found and fixes
 
