@@ -375,6 +375,10 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
             else:
                 decision = plan(question, schema, dictionaries, history, {} if table_only else evidence,
                                 require_hybrid, objective, table_only, references)
+                if require_hybrid and not decision.get("sql"):
+                    decision = plan(question, schema, dictionaries, history, evidence,
+                                    require_hybrid=True, sql_objective=objective + " Return the read-only evidence query before interpreting the policy.",
+                                    references=references)
                 if table_only and not decision.get("sql"):
                     decision = plan(question, schema, dictionaries, history, {},
                                     sql_objective="Derive the requested aggregation from the supplied tables and dictionary.",
