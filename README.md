@@ -2,9 +2,18 @@
 
 Ask questions about uploaded business tables and dated documents. The workspace displays computed rows, source excerpts, and the SQL behind table answers.
 
+VoltKart is a single-service application. Python and FastAPI serve the HTML, CSS and JavaScript interface and API. SQLite stores uploaded data and chat history. The app uses pypdf and python-docx for text extraction, ReportLab for PDF, and openpyxl for Excel. Tavily provides optional web search.
+
 ## Run locally on Windows
 
-From the project directory in PowerShell, using Python 3.11 or newer:
+Clone the repository and run the following in PowerShell with Python 3.11 or newer.
+
+~~~powershell
+git clone https://github.com/ayeshamaniyar26/voltkart-multi-source-ai-assistant.git
+Set-Location voltkart-multi-source-ai-assistant
+~~~
+
+FastAPI serves the browser workspace from the same process as the API.
 
 ~~~powershell
 py -m venv .venv
@@ -20,7 +29,7 @@ Open `.env` in VS Code and add your own Groq key after `CHAT_MODEL_KEY=`. The ex
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Upload the six CSVs, the eight documents, and `DATA_DICTIONARY.md`. Use **Plain English** for a normal question or **SQL** for direct, read-only exploration. Add more files through **Source library**. Exact repeat CSV uploads reuse the existing source. Rename a different CSV that shares an existing filename.
 
-An empty workspace has no chat export. After a turn is saved, **Download PDF** exports the conversation. Uploaded data and chat turns are kept under the ignored `data/` directory.
+An empty workspace has no chat export. After a turn is saved, **Download PDF** exports the conversation. When the current chat contains a complete SQL table, **Download Excel** exports those results with original values, a sheet for each query, and a **Sources and SQL** tab. Results cut off by the row limit are omitted. Uploaded data and chat turns are kept under the ignored `data/` directory.
 
 ## Architecture and tests
 
@@ -58,6 +67,10 @@ The repository includes [Chat 1](evaluation/chat1.pdf) for Q1–Q5, Q15–Q16 an
 ## Hosted reviewer demo
 
 See [Deployment](DEPLOYMENT.md) for the single-service Render configuration, protected workspace, persistent SQLite storage, build commands and current cost references.
+
+## Environment
+
+Copy the checked-in `.env.example` to `.env`. Model URL, model name, primary key and fallback settings control question planning. Supply `GEMINI_API_KEY` for the independent fallback and `TAVILY_API_KEY` for web search. The optional `VOLTKART_DATABASE` sets the SQLite path. Hosted origin and reviewer password settings are covered in [Deployment](DEPLOYMENT.md).
 
 ## Workspace tools
 

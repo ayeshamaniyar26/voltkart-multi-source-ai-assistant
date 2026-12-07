@@ -16,6 +16,7 @@ flowchart LR
   Evidence --> History
   History --> UI
   History --> PDF[PDF download]
+  History --> Excel[Complete SQL results to XLSX]
 ```
 
 ## Stored data
@@ -33,6 +34,6 @@ flowchart LR
 - `POST /api/table-answer/stream` streams progress and the saved answer.
 - `GET /api/chats` and `POST /api/chats` list and create saved conversations. A chat or source can be deleted by ID.
 - `GET /api/table-history/{chat_id}` restores saved turns.
-- `GET /api/table-history/{chat_id}/export` downloads the conversation PDF.
+- `GET /api/table-history/{chat_id}/export` downloads the conversation PDF. The `/export.xlsx` variant serializes complete result tables and source SQL.
 
 This is a local, single-user app. The installed model endpoint receives the question and selected metadata, recent result excerpts, and document evidence as needed. The SQL engine has a read-only database connection, a SQLite operation allowlist, an execution deadline, and a result cap. Evidence quotes are verified against extracted text. The model still interprets which fact the quote supports and which version applies.
