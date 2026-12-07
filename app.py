@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from chat_export import conversation_pdf
-from document_engine import duration_excerpt, extract, select_evidence, validated_claims
+from document_engine import documented_limit, duration_excerpt, extract, select_evidence, validated_claims
 from table_engine import (
     QueryError, catalog, explain, lookup_reference_keys, plan, planner_schema, real_literal_division, run_select,
     sql_uses_references,
@@ -421,6 +421,7 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     existing = {(claim["filename"], claim["location"], claim["quote"]) for claim in verified}
                     answer["claims"] = verified + [claim for claim in answer["claims"]
                                                    if (claim["filename"], claim["location"], claim["quote"]) not in existing]
+                answer["claims"] = documented_limit(question, focused, answer["claims"])
             elif route == "hybrid" and evidence:
                 requested = decision.get("evidence_ids")
                 related = {

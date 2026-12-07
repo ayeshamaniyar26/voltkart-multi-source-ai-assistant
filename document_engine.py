@@ -222,3 +222,32 @@ def duration_excerpt(question, evidence):
         return []
     return [{"text": quote, "quote": quote, "filename": source["filename"],
              "date": source["date"], "location": source["location"]}]
+
+
+def documented_limit(question, evidence, claims):
+    if not re.search(r"\b(?:limit|maximum|cap)\b", question, re.I):
+        return claims
+    confirmed = {claim["filename"] for claim in claims}
+    families = {source["family"] for source in evidence.values() if source["filename"] in confirmed}
+    if len(families) != 1:
+        return claims
+    terms = _concepts(question) - {"limit", "maximum", "cap", "number"}
+    matches = []
+    for source in evidence.values():
+        if source["family"] not in families or not terms & _concepts(source["location"]):
+            continue
+        for statement in re.split(r"(?<=[.!?])\s+", " ".join(source["text"].split())):
+            if re.search(r"\b(?:maximum of|limit of|up to|at most|cap of)\s+\d+\s+\w+", statement, re.I):
+                matches.append((source["date"] or "", statement, source))
+    if not matches:
+        return claims
+    date = max(item[0] for item in matches)
+    latest = {(statement, source["filename"]): source for day, statement, source in matches if day == date}
+    if len(latest) != 1:
+        return claims
+    (statement, filename), source = next(iter(latest.items()))
+    answer = [claim for claim in claims if claim["location"] != source["location"]]
+    answer.append({"text": "The " + (date or "undated") + " version states: " + statement,
+                   "quote": statement, "filename": filename, "date": source["date"],
+                   "location": source["location"]})
+    return answer

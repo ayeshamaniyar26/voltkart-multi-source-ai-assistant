@@ -267,3 +267,20 @@ def test_labeled_window_is_selected_from_latest_applicable_section(client):
     assert result.status_code == 200
     claim, = result.json()["claims"]
     assert "20 days" in claim["text"] and claim["date"] == "2025-01-01"
+
+
+def test_explicit_older_limit_replaces_unsupported_unlimited_claim():
+    from document_engine import documented_limit
+
+    price = {"filename": "current.txt", "location": "Price", "text": "10%", "date": "2026-02-01"}
+    unlimited = {**price, "location": "Claims", "text": "There is no limit."}
+    evidence = {
+        "1": {**price, "family": "plan"},
+        "2": {**unlimited, "family": "plan", "text": "Submit claims online."},
+        "3": {"filename": "older.txt", "family": "plan", "date": "2024-07-01",
+              "location": "Claims", "text": "A maximum of 2 claims per product per year is allowed."},
+    }
+    result = documented_limit("What does it cost and is there a limit on claims?", evidence, [price, unlimited])
+    assert result[0] == price
+    assert result[1]["filename"] == "older.txt"
+    assert "2 claims per product per year" in result[1]["quote"]
