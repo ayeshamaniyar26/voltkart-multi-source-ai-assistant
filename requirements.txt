@@ -5,3 +5,4 @@ python-dotenv
 pypdf
 python-docx
 reportlab
+openpyxl>=3.1,<4

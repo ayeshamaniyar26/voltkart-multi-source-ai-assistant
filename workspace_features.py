@@ -128,3 +128,25 @@ def grounded_return_fee(question, answer, evidence):
                       f"If the return were within the window, the fee would be waived for this {tier} member.")
         return conclusion, claim
     return None
+
+def recorded_in_store_activity(answer):
+    """Use explicit physical-channel counts when interpreting a closure notice."""
+    columns = [name.casefold() for name in answer["columns"]]
+    if "channel" not in columns:
+        return None
+    counts = [index for index, column in enumerate(columns)
+              if column in {"count", "orders", "order_count", "order_ct", "total_orders"}]
+    if len(counts) != 1:
+        return None
+    channel_index = columns.index("channel")
+    count_index = counts[0]
+    in_store = [row[count_index] for row in answer["rows"]
+                if str(row[channel_index]).casefold().replace("-", " ") == "in store"]
+    if not in_store or any(type(value) is not int or value < 0 for value in in_store):
+        return None
+    count = sum(in_store)
+    if count == 0:
+        return None
+    noun = "order" if count == 1 else "orders"
+    return (f"The order data conflicts with the closure notice. The query found {count} in-store "
+            f"{noun} in the period. Online orders alone do not establish physical store activity.")

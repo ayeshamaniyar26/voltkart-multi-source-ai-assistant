@@ -19,13 +19,14 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from chat_export import conversation_pdf
+from excel_export import result_workbook
 from document_engine import documented_limit, duration_excerpt, explicit_exclusion, extract, historical_scope, select_evidence, validated_claims
 from table_engine import (
     QueryError, catalog, explain, lookup_reference_keys, plan, planner_schema, real_literal_division, run_select,
     sql_uses_references,
 )
 
-from workspace_features import chart_from_result, chart_kind, grounded_return_fee, web_citations
+from workspace_features import chart_from_result, chart_kind, grounded_return_fee, web_citations, recorded_in_store_activity
 
 ROOT = Path(__file__).resolve().parent
 DATABASE = Path(os.environ.get("VOLTKART_DATABASE") or ROOT / "data" / "sources.db").resolve()
@@ -654,6 +655,8 @@ def answer_question(request, http, response, progress):
                     if extra and isinstance(clarification, str) and clarification.strip():
                         answer["claims"].extend(claim for claim in extra if claim not in answer["claims"])
                         conclusion = (conclusion or "") + " " + clarification
+                if closure and answer["claims"]:
+                    conclusion = recorded_in_store_activity(answer) or conclusion
                 if answer["claims"] and answer["rows"] and isinstance(conclusion, str) and conclusion.strip():
                     answer["message"] = conclusion[:1500]
                 else:
@@ -690,4 +693,14 @@ def export_history(chat_id: UUID):
     return Response(
         conversation_pdf(turns, title=' '.join(turns[0]['prompt'].split())[:100]), media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="voltkart-chat.pdf"'},
+    )
+
+@app.get("/api/table-history/{chat_id}/export.xlsx")
+def export_results(chat_id: UUID):
+    content = result_workbook(table_history(chat_id))
+    if content is None:
+        raise HTTPException(404, "There are no complete SQL result tables to export.")
+    return Response(
+        content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="voltkart-results.xlsx"'},
     )

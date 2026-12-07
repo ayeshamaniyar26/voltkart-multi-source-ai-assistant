@@ -397,3 +397,33 @@ def test_web_citation_uses_tavily_url_and_requires_matching_quote(monkeypatch):
     answer = features.web_citations("Example policy", {})
     assert answer == [{"title":"Policy", "url":"https://example.org/policy", "text":"Three days.",
                        "quote":"The exchange window is three days."}]
+
+def test_excel_export_preserves_values_provenance_and_chat_scope(client):
+    from openpyxl import load_workbook
+
+    assert upload(client, "stock.csv", b"item,quantity\n=1+1,7\nCamera,4\n").status_code == 201
+    chat = str(uuid4())
+    other = str(uuid4())
+    url = f"/api/table-history/{chat}/export.xlsx"
+    assert client.get(url).status_code == 404
+    queries = [
+        "SELECT item, CAST(quantity AS INTEGER) AS quantity FROM stock ORDER BY quantity DESC",
+        "SELECT SUM(CAST(quantity AS INTEGER)) AS total FROM stock",
+    ]
+    for query in queries:
+        assert client.post("/api/table-answer", json={"sql": query, "chat_id": chat}).status_code == 200
+    app.save_turn(other, "Private result", {"sql": "SELECT 1", "columns": ["private"], "rows": [[1]]})
+    app.save_turn(chat, "Truncated result", {"sql": "SELECT 1", "columns": ["incomplete"],
+                                           "rows": [[1]], "truncated": True})
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"].endswith("spreadsheetml.sheet")
+    book = load_workbook(io.BytesIO(response.content))
+    provenance, detail, total = book.worksheets
+    assert len(book.sheetnames) == 3
+    assert list(detail.values) == [("item", "quantity"), ("=1+1", 7), ("Camera", 4)]
+    assert detail["A2"].data_type == "s"
+    assert list(total.values) == [("total",), (11,)]
+    assert [row[-1] for row in list(provenance.values)[1:]] == queries
+    assert provenance["D2"].value == "stock.csv"
+    assert detail.freeze_panes == "A2"
