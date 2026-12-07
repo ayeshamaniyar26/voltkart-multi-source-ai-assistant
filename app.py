@@ -26,7 +26,7 @@ from table_engine import (
     sql_uses_references,
 )
 
-from workspace_features import chart_from_result, chart_kind, grounded_return_fee, web_citations, recorded_in_store_activity
+from workspace_features import chart_from_result, chart_kind, grounded_return_fee, recorded_in_store_activity
 
 ROOT = Path(__file__).resolve().parent
 DATABASE = Path(os.environ.get("VOLTKART_DATABASE") or ROOT / "data" / "sources.db").resolve()
@@ -63,7 +63,7 @@ async def protect_workspace(request: Request, next_handler):
                 {"detail": "Reviewer login required."}, status_code=401,
                 headers={"WWW-Authenticate": 'Basic realm="VoltKart reviewer demo", charset="UTF-8"'},
             )
-    if request.method in {"POST", "DELETE"}:
+    if request.method in {"POST", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
         if origin and origin != (PUBLIC_ORIGIN or str(request.base_url).rstrip("/")):
             return JSONResponse({"detail": "This request must come from the VoltKart workspace."}, status_code=403)
@@ -98,6 +98,7 @@ def connect():
         "CREATE TABLE IF NOT EXISTS workspace_chats (id TEXT PRIMARY KEY, created_at TEXT NOT NULL "
         "DEFAULT CURRENT_TIMESTAMP, deleted INTEGER NOT NULL DEFAULT 0)"
     )
+    connection.execute("CREATE TABLE IF NOT EXISTS chat_titles (id TEXT PRIMARY KEY, title TEXT NOT NULL)")
     return connection
 
 
@@ -181,21 +182,17 @@ def list_sources():
                     if doc["date"] else None} for doc in documents])
 
 
-@app.get("/api/capabilities")
-def capabilities():
-    return {"web_search": bool(os.getenv("TAVILY_API_KEY", "").strip())}
-
-
 @app.get("/api/chats")
 def list_chats():
     with closing(connect()) as db:
         rows = db.execute(
             "WITH ids AS (SELECT chat_id AS id FROM table_turns UNION SELECT id FROM workspace_chats) "
-            "SELECT ids.id, COALESCE((SELECT prompt FROM table_turns WHERE chat_id=ids.id "
+            "SELECT ids.id, COALESCE(t.title, (SELECT prompt FROM table_turns WHERE chat_id=ids.id "
             "ORDER BY id LIMIT 1), 'New chat') AS title, "
             "(SELECT prompt FROM table_turns WHERE chat_id=ids.id ORDER BY id DESC LIMIT 1) AS last_message, "
             "COALESCE((SELECT MAX(created_at) FROM table_turns WHERE chat_id=ids.id), c.created_at) AS updated_at "
-            "FROM ids LEFT JOIN workspace_chats c ON c.id=ids.id WHERE COALESCE(c.deleted,0)=0 "
+            "FROM ids LEFT JOIN workspace_chats c ON c.id=ids.id "
+            "LEFT JOIN chat_titles t ON t.id=ids.id WHERE COALESCE(c.deleted,0)=0 "
             "ORDER BY updated_at DESC, ids.id"
         )
         return [{**dict(row), "title": " ".join(row["title"].split())[:100]} for row in rows]
@@ -209,12 +206,30 @@ def create_chat():
     return {"id": chat_id}
 
 
+class ChatTitle(BaseModel):
+    title: str
+
+
+@app.patch("/api/chats/{chat_id}")
+def rename_chat(chat_id: UUID, payload: ChatTitle):
+    title = " ".join(payload.title.split())
+    if not 1 <= len(title) <= 100:
+        raise HTTPException(422, "Enter a conversation name of 1–100 characters.")
+    if not any(chat["id"] == str(chat_id) for chat in list_chats()):
+        raise HTTPException(404, "Conversation not found.")
+    with closing(connect()) as db, db:
+        db.execute("INSERT INTO chat_titles VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET title=excluded.title",
+                   (str(chat_id), title))
+    return {"title": title}
+
+
 @app.delete("/api/chats/{chat_id}", status_code=204)
 def remove_chat(chat_id: UUID):
     with closing(connect()) as db, db:
         db.execute("INSERT INTO workspace_chats (id, deleted) VALUES (?, 1) "
                    "ON CONFLICT(id) DO UPDATE SET deleted=1", (str(chat_id),))
         db.execute("DELETE FROM table_turns WHERE chat_id=?", (str(chat_id),))
+        db.execute("DELETE FROM chat_titles WHERE id=?", (str(chat_id),))
     return Response(status_code=204)
 
 
@@ -298,7 +313,6 @@ class TableQuestion(BaseModel):
     question: str = ""
     sql: str = ""
     chat_id: UUID | None = None
-    web_search: bool = False
 
 
 @app.get("/api/table-history/{chat_id}")
@@ -423,8 +437,6 @@ def answer_question(request, http, response, progress):
     sql = request.sql.strip()
     answer = {"columns": [], "rows": [], "sources": [], "dictionaries": [], "claims": [], "sql": ""}
     kind = chart_kind(question)
-    answer["web_search"] = request.web_search
-    web_question = question or sql
     try:
         reused_sql = first_chart_query(question, kind, table_history(chat_id)) if kind and "first question" in question.casefold() else ""
         if reused_sql:
@@ -451,8 +463,6 @@ def answer_question(request, http, response, progress):
                     answer.setdefault("computations", []).append(
                         {"sources": previous["sources"], "sql": previous["sql"]}
                     )
-        elif not sources and request.web_search and not list_sources():
-            pass
         else:
             progress("Reading uploaded sources")
             with closing(connect()) as db:
@@ -470,15 +480,8 @@ def answer_question(request, http, response, progress):
                     ).fetchone()
                     if first and first not in previous:
                         previous.append(first)
-            if request.web_search and previous and re.search(r"\b(?:that|this|compare|same)\b", question, re.I):
-                web_question = previous[0]["prompt"][:500] + "\\n" + question
             if unknown_policy_owner(question, docs):
                 answer["message"] = "The uploaded sources do not cover the retailer named in this question."
-                if request.web_search:
-                    progress("Searching the web")
-                    answer["web_claims"] = web_citations(web_question, answer)
-                    if answer["web_claims"]:
-                        answer.pop("message", None)
                 save_turn(chat_id, question, answer)
                 return answer
             if sum(map(len, dictionaries.values())) > 24_000:
@@ -494,11 +497,11 @@ def answer_question(request, http, response, progress):
                     "claims": [claim["text"] for claim in result.get("claims", [])[:4]],
                 })
             evidence = select_evidence(question, docs)
-            if not evidence and historical_scope(question) and docs and not request.web_search:
+            if not evidence and historical_scope(question) and docs:
                 answer["message"] = "No uploaded document matches the specified policy version date."
                 save_turn(chat_id, question, answer)
                 return answer
-            if not (sources or evidence or request.web_search):
+            if not (sources or evidence):
                 raise QueryError("Upload a table or document first.")
             schema = planner_schema(DATABASE, sources)
             words = set(re.findall(r"[a-z]+", question.casefold()))
@@ -548,14 +551,22 @@ def answer_question(request, http, response, progress):
             ))
             direct_excerpt = []
             if not (table_only or require_hybrid):
-                direct_excerpt = duration_excerpt(question, evidence) or reporting_excerpt(question, evidence)
+                direct_excerpt = (duration_excerpt(question, evidence) or reporting_excerpt(question, evidence)
+                                  or explicit_exclusion(question, evidence))
             if direct_excerpt:
                 answer["claims"] = direct_excerpt
                 decision = {"route": "excerpt"}
             else:
                 progress("Planning the answer")
-                decision = plan(question, schema, dictionaries, history, {} if table_only else evidence,
-                                require_hybrid, objective, table_only, references)
+                try:
+                    decision = plan(question, schema, dictionaries, history, {} if table_only else evidence,
+                                    require_hybrid, objective, table_only, references)
+                except QueryError as error:
+                    if "did not return a usable query" not in str(error):
+                        raise
+                    decision = plan(question, schema, dictionaries, history, {} if table_only else evidence,
+                                    require_hybrid, objective + " Return a single valid JSON object only.",
+                                    table_only, references)
                 if require_hybrid and not decision.get("sql"):
                     decision = plan(question, schema, dictionaries, history, evidence,
                                     require_hybrid=True, sql_objective=objective + " Return the read-only evidence query before interpreting the policy.",
@@ -644,10 +655,7 @@ def answer_question(request, http, response, progress):
                         conclusion = extracted["conclusion"]
                 grounded_fee = grounded_return_fee(question, answer, evidence)
                 if grounded_fee:
-                    conclusion, fee_claim = grounded_fee
-                    answer["claims"] = [claim for claim in answer["claims"]
-                                        if claim["date"] == fee_claim["date"] and claim["location"] != fee_claim["location"]]
-                    answer["claims"].append(fee_claim)
+                    conclusion, answer["claims"] = grounded_fee
                 elif multipart and answer["claims"] and (len({claim["location"] for claim in answer["claims"]}) < 2 or re.search(r"\bif\s+it\s+were\b", question, re.I)) and "waiv" not in str(conclusion).casefold():
                     clauses = re.split(r"\band\s+(?=(?:what|is|does|who|how|would|can)\b)", question, maxsplit=1, flags=re.I)
                     additional = explain("Assume the return is within the allowed period. Apply the documented waiver or fee to the customer in the verified rows. Do not evaluate the actual elapsed time. Address: " + clauses[1]
@@ -665,13 +673,6 @@ def answer_question(request, http, response, progress):
                     answer["message"] = "The table calculation completed, but I could not verify the document comparison."
             if not answer["rows"] and not answer["claims"]:
                 answer["message"] = "I could not find enough evidence in the uploaded sources to answer."
-        if request.web_search:
-            progress("Searching the web")
-            answer["web_claims"] = web_citations(web_question, answer)
-            if answer["web_claims"] and not (answer["rows"] or answer["claims"]):
-                answer.pop("message", None)
-            elif not answer["web_claims"] and not (answer["rows"] or answer["claims"]):
-                answer["message"] = "I could not verify an answer from the uploaded files or web results."
         if kind:
             answer["chart"] = chart_from_result(kind, question, answer)
             if not answer["chart"]:
@@ -682,7 +683,7 @@ def answer_question(request, http, response, progress):
         prompt = question or request.sql.strip()
         if prompt and len(prompt) <= 16_000:
             failure = {"columns": [], "rows": [], "sources": [], "dictionaries": [],
-                       "claims": [], "sql": "", "failed": True, "web_search": request.web_search, "message": str(error)}
+                       "claims": [], "sql": "", "failed": True, "message": str(error)}
             save_turn(chat_id, prompt, failure)
         raise HTTPException(422, str(error), headers={"Set-Cookie": response.headers["set-cookie"]}) from error
 
@@ -692,8 +693,9 @@ def export_history(chat_id: UUID):
     turns = table_history(chat_id)
     if not turns:
         raise HTTPException(404, "There are no saved messages to export.")
+    title = next((item["title"] for item in list_chats() if item["id"] == str(chat_id)), None)
     return Response(
-        conversation_pdf(turns, title=' '.join(turns[0]['prompt'].split())[:100]), media_type="application/pdf",
+        conversation_pdf(turns, title=title), media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="voltkart-chat.pdf"'},
     )
 

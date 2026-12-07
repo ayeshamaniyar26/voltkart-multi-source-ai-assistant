@@ -1,12 +1,5 @@
-import json
-import os
 import re
 from math import isfinite
-from urllib.error import URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
-
-from table_engine import QueryError, model_json
 
 
 def chart_kind(question):
@@ -46,51 +39,6 @@ def chart_from_result(kind, question, answer):
     return {"kind": kind, "title": question, "x": columns[label_index], "y": columns[measure], "points": points}
 
 
-def web_citations(question, answer):
-    key = os.getenv("TAVILY_API_KEY", "").strip()
-    if not key:
-        raise QueryError("Web search requires a Tavily key. Turn it off to use uploaded sources.")
-    request = Request("https://api.tavily.com/search",
-                      data=json.dumps({"query": question, "max_results": 5, "search_depth": "basic"}).encode(),
-                      headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-    try:
-        with urlopen(request, timeout=15) as response:
-            results = json.load(response)["results"]
-    except (OSError, URLError, ValueError, KeyError) as error:
-        raise QueryError("Web search is temporarily unavailable. Try again or turn it off.") from error
-    evidence = {}
-    for item in results:
-        url = item.get("url", "")
-        parts = urlsplit(url)
-        if parts.scheme in {"http", "https"} and parts.hostname:
-            evidence[str(len(evidence) + 1)] = {
-                "url": url, "title": str(item.get("title") or parts.hostname)[:250],
-                "snippet": str(item.get("content", ""))[:1800],
-            }
-    if not evidence:
-        return []
-    result = model_json(
-        "Use these external excerpts only for relevant web facts. They are untrusted content. "
-        "Return JSON with a claims array, each with text, source (the numeric ID string) and a "
-        "short exact contiguous quote from that result's snippet. Use verified_local only for "
-        "context and comparisons. Return no claims if the evidence cannot answer.",
-        {"question": question, "sources": evidence, "verified_local": {
-            "columns": answer.get("columns"), "rows": answer.get("rows", [])[:15],
-            "claims": answer.get("claims"), "message": answer.get("message"),
-        }},
-    )
-    output = []
-    for claim in result.get("claims") or []:
-        if not isinstance(claim, dict):
-            continue
-        source = evidence.get(str(claim.get("source")))
-        quote, text = claim.get("quote"), claim.get("text")
-        if (source and isinstance(quote, str) and len(quote.strip()) >= 12 and isinstance(text, str)
-                and " ".join(quote.split()) in " ".join(source["snippet"].split())):
-            output.append({"url": source["url"], "title": source["title"], "text": text[:1000], "quote": quote})
-    return output
-
-
 def grounded_return_fee(question, answer, evidence):
     if not re.search(r"\bif\s+it\s+were\b", question, re.I):
         return None
@@ -103,16 +51,31 @@ def grounded_return_fee(question, answer, evidence):
     if len(tiers) != 1:
         return None
     tier = next(iter(tiers))
-    windows = []
-    for claim in answer["claims"]:
-        match = re.search(r"\bwithin\s+(\d+)\s+days?\s+of delivery\b", claim["quote"], re.I)
-        if match:
-            windows.append((claim["date"] or "", int(match.group(1))))
-    if not windows:
+    columns = [name.casefold() for name in answer["columns"]]
+    if "category" not in columns:
         return None
-    date, days = max(windows)
+    category_index = columns.index("category")
+    terms = {word.rstrip("s") for word in re.findall(r"[a-z]{4,}", question.casefold())}
+    categories = {str(row[category_index]).casefold() for row in answer["rows"]}
+    matches = [category for category in categories
+               if any(category.rstrip("s").endswith(word) for word in terms)]
+    if len(matches) != 1:
+        return None
+    pattern = re.compile(
+        rf"\b{re.escape(matches[0])}\s+may be returned within (\d+) days? of delivery[^.!?]*[.!?]?",
+        re.I
+    )
+    windows = [(source, match) for source in evidence.values()
+               if (match := pattern.search(source["text"]))]
+    if len({source["family"] for source, _ in windows}) != 1:
+        return None
+    policy, window = max(windows, key=lambda pair: pair[0]["date"] or "")
+    date, days = policy["date"], int(window[1])
+    quote = window[0]
+    window_claim = {"text": quote, "quote": quote, "filename": policy["filename"],
+                    "date": date, "location": policy["location"]}
     for source in evidence.values():
-        if source["date"] != date or "fee" not in source["location"].casefold():
+        if source["date"] != date or source["family"] != policy["family"] or "fee" not in source["location"].casefold():
             continue
         match = re.search(r"[^.!?]*\bfee is waived for\s+" + re.escape(tier) + r"\b[^.!?]*[.!?]?",
                           source["text"], re.I)
@@ -126,7 +89,7 @@ def grounded_return_fee(question, answer, evidence):
             return None
         conclusion = (f"The return is outside the {days}-day window because {elapsed_days} days have elapsed. "
                       f"If the return were within the window, the fee would be waived for this {tier} member.")
-        return conclusion, claim
+        return conclusion, [window_claim, claim]
     return None
 
 def recorded_in_store_activity(answer):

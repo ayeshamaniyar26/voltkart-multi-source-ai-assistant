@@ -70,8 +70,6 @@ def conversation_pdf(turns, *, title=None):
         paragraph(f"User · {turn['created_at']} UTC", "Heading3")
         paragraph(turn["prompt"])
         paragraph(f"VoltKart · {turn['created_at']} UTC", "Heading3")
-        if isinstance(answer.get("web_search"), bool):
-            paragraph("Web search: " + ("On" if answer["web_search"] else "Off"))
         if answer.get("message"):
             paragraph(answer["message"])
         if answer.get("assumption"):
@@ -81,13 +79,15 @@ def conversation_pdf(turns, *, title=None):
             paragraph(" | ".join(columns))
             for row in answer["rows"]:
                 paragraph(" | ".join("—" if cell is None else str(cell) for cell in row))
+            if answer.get("sql"):
+                count = len(answer["rows"])
+                if answer.get("truncated"):
+                    paragraph(f"Showing the first {count} result rows.")
+                else:
+                    paragraph(f"{count} result row" + ("" if count == 1 else "s"))
         for claim in answer.get("claims", []):
             paragraph(claim["text"])
             paragraph(f"{claim['filename']} · {claim['date'] or 'Date unavailable'} · {claim['location']}")
-            paragraph(claim["quote"])
-        for claim in answer.get("web_claims", []):
-            paragraph(claim["text"])
-            paragraph(claim["title"] + " · " + claim["url"])
             paragraph(claim["quote"])
         if answer.get("chart"):
             chart = answer["chart"]

@@ -23,7 +23,7 @@ h2{font-size:15px;letter-spacing:-.02em} h1{font-size:18px;letter-spacing:-.03em
 .chat-link{min-width:0;flex:1;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:9px 8px;border-radius:8px;color:var(--ink)}
 .chat-link:hover,.chat-link[aria-current="page"]{background:var(--brand);color:var(--accent)}.chat-link[aria-current="page"]{font-weight:700}.hint,.rows{color:var(--muted);font-size:12px}
 .conversation{display:flex;flex-direction:column;height:calc(100dvh - 114px);min-height:550px;overflow:hidden}.conversation .panel-head{flex:none}.conversation-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.exports{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px}.exports a{text-decoration:none;white-space:nowrap;font-size:12px}.empty{flex:1;display:grid;place-items:center;min-height:0;text-align:center;padding:20px;background:radial-gradient(ellipse at 50% 38%,#edf5ff,white 67%);overflow:auto}
+.exports{display:flex;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;gap:5px}.exports a,.exports button{text-decoration:none;white-space:nowrap;font-size:12px}.empty{flex:1;display:grid;place-items:center;min-height:0;text-align:center;padding:20px;background:radial-gradient(ellipse at 50% 38%,#edf5ff,white 67%);overflow:auto}
 .empty-content{max-width:520px}.glyph{display:inline-grid;place-items:center;width:49px;height:49px;border-radius:15px;background:var(--brand);color:var(--accent);font-size:24px}
 .empty h3{font-size:clamp(24px,3vw,36px);letter-spacing:-.052em;line-height:1.13;margin-top:13px}.empty p{color:var(--muted);margin:9px 0 17px}
 .starter-list{display:flex;justify-content:center;flex-wrap:wrap;gap:6px}.starter-list button{padding:7px 10px;color:var(--accent);font-weight:650;font-size:12px}
@@ -50,7 +50,7 @@ table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}th,td{te
   .conversation .panel-head{flex-wrap:wrap;gap:6px}
   .conversation-title{flex:1 1 100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
   .exports{justify-content:flex-start}
-  .exports a,.header-links a,.composer-actions button,.composer-actions select,.composer-actions label{min-height:40px;display:inline-flex;align-items:center}
+  .exports a,.exports button,.header-links a,.composer-actions button,.composer-actions select,.composer-actions label{min-height:40px;display:inline-flex;align-items:center}
   .header-links a{padding-inline:6px}
   textarea,#chat-search{font-size:16px}
   .response{padding:10px}
@@ -63,6 +63,51 @@ table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}th,td{te
 dialog{max-width:min(420px,calc(100% - 32px));width:100%;max-height:calc(100dvh - 32px);overflow:auto;border:1px solid var(--line);border-radius:17px;padding:19px;color:var(--ink);box-shadow:0 18px 60px #14243a50}
 dialog::backdrop{background:#14243a66}dialog p{margin:8px 0 15px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px}.danger{background:#9a3151;color:white;border-radius:9px;padding:8px 12px;font-weight:650}
 .time{display:block;margin-top:6px;text-align:right;font-size:11px;color:var(--muted)}
+/* Workspace theme */
+:root{color-scheme:dark;--ink:#f0f5ff;--muted:#b0c1d7;--accent:#9dcbff;--brand:#203958;--line:#a1bded29;--surface:#101f35;--canvas:#081221;--dark:#101e35}
+body{min-height:100dvh;background:radial-gradient(ellipse at 22% 0%,#17304d 0%,transparent 44%),#081221}
+.masthead{background:#091527c7;border-bottom:1px solid var(--line)}
+.mark,.glyph{background:linear-gradient(150deg,#adecff,#7a99f0);color:#11233f;box-shadow:0 6px 24px #6AA6FF30}
+.department{border-color:var(--line);color:var(--muted)}
+.header-links a{color:var(--ink)}
+.workspace{gap:clamp(8px,1.2vw,18px)}
+.panel{background:#12233be8;border-color:var(--line);box-shadow:0 18px 34px #0004}
+.conversation{position:relative;border:1px solid transparent;background:linear-gradient(160deg,#0e2037 5%,#123649 53%,#14233e 100%) padding-box,linear-gradient(135deg,#75b9db,#8b82d7 58%,#d49787) border-box;box-shadow:0 18px 48px #081121,0 0 28px #78a1fd20}
+.conversation .panel-head{background:#12243b9c}
+.primary{background:#a1c9ff;color:#112545}.primary:hover:not(:disabled){background:#c7e1ff}
+.secondary,.chats input[type=search],select,textarea{background:#192e48;color:var(--ink);border-color:#90b1e340}
+.secondary:hover,.icon-button:hover{background:#294561}
+:is(input,textarea)::placeholder{color:#a6b9d0}
+.composer{background:#112138;border-color:var(--line)}
+.prompt{background:#264768;color:var(--ink)}
+.response,.chart,pre{background:#0e2035;color:var(--ink)}
+th{background:#203954}
+#upload{background:#1b3850;border-color:#7da7cd}
+.drop-overlay{background:#142f4ae8;color:#eaf4ff}
+dialog{background:#172d46;color:var(--ink)}
+blockquote{border-color:#7da7cd}
+.empty{background:none;flex:0 0 auto;overflow:visible;padding:clamp(14px,4vh,38px) 16px 10px}
+.empty .glyph{width:42px;height:42px}
+.empty .greeting{margin:12px 0 4px;color:#b9dcfa;font-weight:650}
+.empty h3{font-size:clamp(22px,3vw,38px);margin:0}
+.empty p{margin:8px 0 0}
+.conversation:has(.empty:not([hidden])){overflow:auto}
+.conversation:has(.empty:not([hidden])) .composer{width:min(620px,calc(100% - 28px));margin:8px auto 0;border:1px solid #93c5ed48;border-radius:16px;background:#10233be8;box-shadow:0 14px 30px #0005}
+.landing-extras{width:min(690px,100%);margin:0 auto;padding:12px 14px 22px}
+.workspace-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:17px}
+.workspace-card{min-width:0;border:1px solid var(--line);border-radius:13px;background:#142c42de;padding:11px 13px}
+.workspace-card h2{margin-bottom:5px}
+.workspace-card ul{list-style:none;margin:0;padding:0}
+.workspace-card li{overflow-wrap:anywhere;margin:3px 0;font-size:12px}
+.workspace-card a{font-weight:620}
+
+
+
+@media(max-width:630px){
+  .workspace-cards{grid-template-columns:minmax(0,1fr)}
+  .workspace-card ul{max-height:100px;overflow:auto}
+  .empty{padding-top:15px}
+}
 </style>
 </head>
 <body>
@@ -82,15 +127,11 @@ dialog::backdrop{background:#14243a66}dialog p{margin:8px 0 15px}.dialog-actions
       <ul class="chat-list" id="chat-list"></ul>
     </aside>
     <section class="panel conversation" aria-labelledby="conversation-title">
-      <div class="panel-head"><h1 class="conversation-title" id="conversation-title">New chat</h1><div class="exports"><a id="export-chat" class="secondary" hidden>Download PDF</a><a id="export-results" class="secondary" hidden>Download Excel</a></div></div>
+      <div class="panel-head"><h1 class="conversation-title" id="conversation-title">New chat</h1><div class="exports"><button id="rename-chat" type="button" class="secondary" hidden>Rename</button><a id="export-chat" class="secondary" hidden>Download PDF</a><a id="export-results" class="secondary" hidden>Download Excel</a></div></div>
       <div class="empty"><div class="empty-content">
-        <span class="glyph" aria-hidden="true">ϟ</span><h3>What would you like to explore?</h3>
+        <span class="glyph" aria-hidden="true">ϟ</span><p class="greeting" id="greeting">Welcome to VoltKart</p><h3>What would you like to explore?</h3>
         <p>Ask about your uploaded tables and policies, or request a chart.</p>
-        <div class="starter-list">
-          <button type="button" class="secondary" data-prompt="Which store had the highest revenue in 2025, and who manages it?">Store revenue</button>
-          <button type="button" class="secondary" data-prompt="What is the total refund amount by region?">Refunds by region</button>
-          <button type="button" class="secondary" data-prompt="Show a bar chart of total revenue by product category for 2025.">Revenue chart</button>
-        </div>
+
       </div></div>
       <div id="transcript" tabindex="0" aria-label="Conversation messages"></div>
       <form id="ask" class="composer">
@@ -99,12 +140,23 @@ dialog::backdrop{background:#14243a66}dialog p{margin:8px 0 15px}.dialog-actions
         <div class="composer-actions">
           <select id="query-mode" aria-label="Query input mode"><option value="question">Plain English</option><option value="sql">SQL</option></select>
           <button type="button" class="secondary" id="pick-files">Attach files</button>
-          <label class="secondary" title="Send this question to Tavily for web evidence"><input type="checkbox" id="web-search" disabled> Web search</label>
+
           <button type="submit" class="primary">Run analysis</button>
         </div>
-        <p class="hint" id="web-hint" hidden>Web search needs TAVILY_API_KEY.</p>
+
         <details id="schema-panel"><summary>Table schema</summary><pre id="schema"></pre></details>
       </form>
+      <div class="landing-extras">
+        <div class="starter-list">
+          <button type="button" class="secondary" data-prompt="Which store had the highest revenue in 2025, and who manages it?">Store revenue</button>
+          <button type="button" class="secondary" data-prompt="What is the total refund amount by region?">Refunds by region</button>
+          <button type="button" class="secondary" data-prompt="Show a bar chart of total revenue by product category for 2025.">Revenue chart</button>
+        </div>
+        <div class="workspace-cards">
+          <section class="workspace-card"><h2>Recent conversations</h2><ul id="recent-chats"><li class="hint">No saved conversations yet.</li></ul></section>
+          <section class="workspace-card"><h2>Available sources</h2><ul id="recent-sources"><li class="hint">No files uploaded yet.</li></ul><a href="#sources-title">Source library</a></section>
+        </div>
+      </div>
     </section>
     <section class="panel library" aria-labelledby="sources-title">
       <div class="panel-head"><div><h2 id="sources-title">Source library</h2><p class="hint">Shared across chats</p></div><span id="count" class="count" aria-live="polite"></span></div>
@@ -129,6 +181,8 @@ dialog::backdrop{background:#14243a66}dialog p{margin:8px 0 15px}.dialog-actions
   </form>
 </dialog>
 <script>
+const hour = new Date().getHours();
+document.querySelector('#greeting').textContent = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 document.querySelector('.starter-list').addEventListener('click', event => {
   const starter = event.target.closest('[data-prompt]');
   if (!starter) return;
@@ -174,6 +228,9 @@ async function refreshSources() {
   const entries = await api('/api/sources');
   count.textContent = entries.length + (entries.length === 1 ? ' file' : ' files');
   sources.replaceChildren();
+  const recent = document.querySelector('#recent-sources');
+  recent.replaceChildren(...entries.slice(0,3).map(entry => element('li', entry.filename)));
+  if (!entries.length) recent.append(element('li', 'No files uploaded yet.', 'hint'));
   if (!entries.length) sources.append(element('li', 'No files uploaded yet.', 'hint'));
   for (const [label, group] of [['Tables', entries.filter(x => !x.kind)], ['Documents', entries.filter(x => x.kind)]]) {
     if (!group.length) continue;
@@ -271,9 +328,23 @@ const chatList = document.querySelector('#chat-list');
 const chatStatus = document.querySelector('#chat-status');
 const newChat = document.querySelector('#new-chat');
 const chatNav = document.querySelector('#chat-nav');
-const webSearch = document.querySelector('#web-search');
+const renameChat = document.querySelector('#rename-chat');
+renameChat.addEventListener('click', async () => {
+  const active = savedChats.find(chat => chat.id === chatId);
+  if (!active) return;
+  const title = window.prompt('Conversation name', active.title);
+  if (title === null) return;
+  try {
+    await api('/api/chats/' + encodeURIComponent(chatId), {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title})
+    });
+    await refreshChats();
+  } catch (error) {
+    chatStatus.textContent = error.message;
+  }
+});
 let busy = false;
-const chartColors = ['#6242a4','#398384','#b96f75','#a8792c','#7461bd','#48749c'];
+const chartColors = ['#89bdff','#6ee0ca','#f0a5bb','#f4ce83','#b4aaff','#70cfeb'];
 
 let savedChats = [];
 const chatSearch = document.querySelector('#chat-search');
@@ -289,7 +360,17 @@ function renderChatList() {
   const query = chatSearch.value.trim().toLowerCase();
   const chats = savedChats.filter(chat => (chat.title + ' ' + (chat.last_message || '')).toLowerCase().includes(query));
   document.querySelector('.conversation-title').textContent = active?.title || 'New chat';
+  renameChat.hidden = !active;
   chatList.replaceChildren();
+  const recent = document.querySelector('#recent-chats');
+  recent.replaceChildren(...savedChats.slice(0,3).map(chat => {
+    const entry = element('li');
+    const link = element('a', chat.title);
+    link.href = '?chat=' + encodeURIComponent(chat.id);
+    entry.append(link);
+    return entry;
+  }));
+  if (!savedChats.length) recent.append(element('li', 'No saved conversations yet.', 'hint'));
   if (!chats.length) chatList.append(element('li', query ? 'No matching conversations.' : 'No saved conversations yet.', 'hint'));
   for (const chat of chats) {
     const row = element('li');
@@ -333,10 +414,6 @@ chatNav.addEventListener('click', () => {
   const open = document.querySelector('.chats').classList.toggle('is-open');
   chatNav.setAttribute('aria-expanded', String(open));
 });
-api('/api/capabilities').then(config => {
-  webSearch.disabled = !config.web_search;
-  document.querySelector('#web-hint').hidden = config.web_search;
-}).catch(() => {});
 refreshChats().catch(error => { chatStatus.textContent = error.message; });
 
 function renderChart(chart) {
@@ -381,9 +458,9 @@ function renderChart(chart) {
   ctx.textAlign = 'right';
   for (let tick = 0; tick <= 4; tick += 1) {
     const value = min + tick * span / 4;
-    ctx.strokeStyle = '#e6ddef';
+    ctx.strokeStyle = '#354e6a';
     ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(left + width, y(value)); ctx.stroke();
-    ctx.fillStyle = '#55465f'; ctx.fillText(formatter.format(Math.round(value*100)/100), left-7, y(value)+4);
+    ctx.fillStyle = '#c6d9ee'; ctx.fillText(formatter.format(Math.round(value*100)/100), left-7, y(value)+4);
   }
   const center = index => left + (index + .5) * step;
   ctx.strokeStyle = chartColors[0]; ctx.fillStyle = chartColors[0];
@@ -398,10 +475,10 @@ function renderChart(chart) {
     else {ctx.beginPath(); ctx.arc(center(index),y(value),4,0,Math.PI*2);ctx.fill();}
     if (index % Math.ceil(points.length/10) === 0) {
       ctx.save(); ctx.translate(center(index), 260); ctx.rotate(-.34);ctx.textAlign='right';
-      ctx.fillStyle='#55465f';ctx.fillText(label.slice(0,20), 0, 0);ctx.restore();
+      ctx.fillStyle='#c6d9ee';ctx.fillText(label.slice(0,20), 0, 0);ctx.restore();
     }
   });
-  ctx.fillStyle='#55465f';ctx.textAlign='left';
+  ctx.fillStyle='#c6d9ee';ctx.textAlign='left';
   ctx.fillText(chart.y, left, 18);ctx.fillText(chart.x, left, 330);
   return figure;
 }
@@ -449,6 +526,7 @@ document.querySelector('#schema-panel').addEventListener('toggle', async event =
 
 function addTurn(value) {
   document.querySelector('.empty').hidden = true;
+  document.querySelector('.landing-extras').hidden = true;
   const turn = document.createElement('article');
   const prompt = document.createElement('p');
   prompt.className = 'prompt';
@@ -555,14 +633,6 @@ function renderAnswer(result, answer, createdAt) {
     assumption.textContent = 'Calculation assumption: ' + answer.assumption;
     result.append(assumption);
   }
-  if (typeof answer.web_search === 'boolean') result.append(element('p', answer.web_search ? 'Web search on' : 'Web search off', 'hint'));
-  for (const claim of answer.web_claims || []) {
-    const link = element('a', claim.title);
-    link.href = claim.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    const detail = element('details');
-    detail.append(element('summary', 'Web source'), link, element('blockquote', claim.quote));
-    result.append(element('p', claim.text), detail);
-  }
   if (answer.chart) result.append(renderChart(answer.chart));
   if (answer.chart_notice) result.append(element('p', answer.chart_notice, 'hint'));
   if (answer.rows.length) {
@@ -592,7 +662,7 @@ function renderAnswer(result, answer, createdAt) {
       count.textContent = answer.rows.length + (answer.rows.length === 1 ? " result row" : " result rows");
       result.append(count);
     }
-  } else if (!answer.message && !(answer.claims || []).length && !(answer.web_claims || []).length) {
+  } else if (!answer.message && !(answer.claims || []).length) {
     const empty = document.createElement('p');
     empty.textContent = 'No matching rows in the uploaded tables.';
     result.append(empty);
@@ -663,7 +733,7 @@ ask.addEventListener('submit', async event => {
   result.textContent = 'Starting analysis…';
   transcript.scrollTop = transcript.scrollHeight;
   try {
-    const answer = await readProgress({[mode]: value, chat_id: chatId, web_search: mode === 'question' && webSearch.checked}, result);
+    const answer = await readProgress({[mode]: value, chat_id: chatId}, result);
     result.classList.remove('progress');
     renderAnswer(result, answer, new Date());
     if (field.value.trim() === value) field.value = '';

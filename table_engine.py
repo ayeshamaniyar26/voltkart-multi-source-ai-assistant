@@ -128,6 +128,8 @@ def plan(question, sources, dictionaries, history, evidence=None, require_hybrid
         "When asked to find the most frequent primary entity and then its most common secondary attribute, "
         "first rank entities using all matching rows grouped only by the primary entity. Next, within the winning entity, "
         "rank the secondary attribute by its own frequency. Keep the entity total and secondary frequency distinct. "
+        "For questions that ask how many distinct entities qualify and request their names, return one row per "
+        "qualifying entity. Deduplicate on its identifier so repeated purchases do not inflate the count. "
         "Resolve references in follow-ups using the verified previous result rows. If a referenced entity is ambiguous or unavailable, return a reason asking for clarification. "
         "Use the data dictionary as the authority for business measures and join keys. Map equivalent terms such as customer spend, paid sales and store revenue to the defined net line amount when applicable, at the requested grouping level. Respect the dictionary status filter and discounts; do not silently substitute gross order value. "
         "Do not invent additional adjustments for defined metrics. Round final currency amounts to two decimal places unless a different precision is requested. Include each explicitly requested output field, including human-readable names or manager attributes and a count when requested. Join lookup tables to obtain those names instead of returning only foreign keys. "
@@ -325,4 +327,12 @@ def run_select(database, sql, sources):
                 "sql": sql,
             }
     except sqlite3.Error as error:
+        message = str(error)
+        if message.startswith("no such table:"):
+            table = message.removeprefix("no such table:").strip()
+            available = ", ".join(aliases) or "none"
+            raise QueryError(
+                f"Could not run the read-only query: no such table: {table}. "
+                f"Available CSV names: {available}. Upload the missing CSV or check Table schema."
+            ) from error
         raise QueryError(f"Could not run the read-only query: {error}") from error

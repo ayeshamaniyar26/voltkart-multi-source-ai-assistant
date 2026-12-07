@@ -41,6 +41,7 @@ def test_unseen_join_context_and_pdf(client):
     extracted = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
     assert "catalog.csv" in extracted
     assert "Cameras" in extracted
+    assert "2 result rows" in extracted
 
 
 def test_same_upload_is_idempotent(client):
@@ -315,32 +316,12 @@ def test_charts_use_query_rows_and_render_in_pdf(kind):
     from workspace_features import chart_from_result
 
     answer = {"rows": [["North", 7], ["South", 4]], "columns": ["region", "amount"],
-              "sql": "SELECT region, amount FROM ledger", "sources": ["ledger.csv"], "web_search": False}
+              "sql": "SELECT region, amount FROM ledger", "sources": ["ledger.csv"]}
     answer["chart"] = chart_from_result(kind, "Regional totals", answer)
     assert answer["chart"]["points"] == [["North", 7], ["South", 4]]
     pdf = conversation_pdf([{"prompt": "Show totals", "answer": answer, "created_at": "2026-12-07"}])
     text = "".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
-    assert "Regional totals" in text and "ledger.csv" in text and "Web search: Off" in text
-
-
-def test_web_search_is_inactive_until_requested(client, monkeypatch):
-    called = []
-
-    def fixture_search(question, answer):
-        called.append(question)
-        return [{"title": "Example", "url": "https://example.org", "quote": "From a fixture source.",
-                 "text": "From a fixture source."}]
-
-    monkeypatch.setattr(app, "web_citations", fixture_search)
-    upload(client, "ledger.csv", b"id,qty\nA,3\n")
-    chat = client.post("/api/chats").json()["id"]
-    payload = {"sql": "SELECT id FROM ledger", "chat_id": chat}
-    assert client.post("/api/table-answer", json=payload).status_code == 200
-    assert not called
-    response = client.post("/api/table-answer", json={**payload, "web_search": True})
-    assert response.json()["web_claims"][0]["url"] == "https://example.org"
-    assert len(called) == 1
-
+    assert "Regional totals" in text and "ledger.csv" in text
 
 
 def test_first_chart_preserves_the_original_year():
@@ -353,13 +334,12 @@ def test_first_chart_preserves_the_original_year():
 def test_external_policy_question_does_not_relabel_local_policy(client, monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("No search or model call should be necessary for an out-of-scope retailer")
-    monkeypatch.setattr(app, "web_citations", unexpected)
     monkeypatch.setattr(app, "plan", unexpected)
     document = b"North Shop Return Policy\n\nReturn Window\n-------------\nSmartphones: 7 days"
     assert upload(client, "North_Shop_Return_Policy_2026-01-01.txt", document).status_code == 201
     result = client.post("/api/table-answer", json={"question": "What is Other Shop's smartphone return window?"})
     assert result.status_code == 200
-    assert not result.json()["claims"] and result.json()["web_search"] is False
+    assert not result.json()["claims"]
     assert "do not cover" in result.json()["message"]
 
 
@@ -377,26 +357,6 @@ def test_historical_match_and_new_upload_vector_are_persisted(client):
         payload = json.loads(conn.execute("SELECT payload FROM documents LIMIT 1").fetchone()[0])
     assert all(chunk["vector"] for chunk in payload["chunks"])
 
-
-def test_web_citation_uses_tavily_url_and_requires_matching_quote(monkeypatch):
-    import json
-    import workspace_features as features
-
-    monkeypatch.setenv("TAVILY_API_KEY", "fixture-only")
-    def fake_open(request, timeout):
-        assert request.full_url == "https://api.tavily.com/search"
-        assert request.get_header("Authorization") == "Bearer fixture-only"
-        assert json.loads(request.data)["query"] == "Example policy"
-        return io.BytesIO(json.dumps({"results":[{"title":"Policy","url":"https://example.org/policy",
-                            "content":"The exchange window is three days."}]}).encode())
-    monkeypatch.setattr(features, "urlopen", fake_open)
-    monkeypatch.setattr(features, "model_json", lambda *_: {"claims": [
-        {"source":"1","text":"Three days.","quote":"The exchange window is three days."},
-        {"source":"1","text":"Seven days.","quote":"The exchange window is seven days."},
-    ]})
-    answer = features.web_citations("Example policy", {})
-    assert answer == [{"title":"Policy", "url":"https://example.org/policy", "text":"Three days.",
-                       "quote":"The exchange window is three days."}]
 
 def test_excel_export_preserves_values_provenance_and_chat_scope(client):
     from openpyxl import load_workbook
@@ -439,3 +399,45 @@ def test_older_only_reporting_field_keeps_its_document_date(client):
         "text": "Reports to: Operations Lead", "quote": "Reports to: Operations Lead",
         "filename": "Field_Supervisor_2025-01-01.txt", "date": "2025-01-01", "location": "Field Supervisor",
     }]
+
+
+def test_missing_csv_message_and_upload_recovery(client):
+    assert upload(client, "ledger.csv", b"amount\n9\n").status_code == 201
+    query = {"sql": "SELECT SUM(amount) FROM detail_rows"}
+    missing = client.post("/api/table-answer", json=query)
+    assert missing.status_code == 422
+    assert "no such table: detail_rows" in missing.json()["detail"]
+    assert "Available CSV names: ledger" in missing.json()["detail"]
+    assert upload(client, "detail_rows.csv", b"amount\n7\n4\n").status_code == 201
+    assert client.post("/api/table-answer", json=query).json()["rows"] == [[11]]
+
+def test_chat_title_is_visible_in_list_and_pdf(client):
+    chat = client.post("/api/chats").json()["id"]
+    endpoint = f"/api/chats/{chat}"
+    assert client.patch(endpoint, json={"title": "External"}, headers={"Origin": "https://example.org"}).status_code == 403
+    assert client.patch(endpoint, json={"title": "  Demo  tables  "}).json() == {"title": "Demo tables"}
+    assert client.get("/api/chats").json()[0]["title"] == "Demo tables"
+    app.save_turn(chat, "First question", {"rows": [], "columns": [], "message": "Test answer"})
+    pdf = client.get(f"/api/table-history/{chat}/export")
+    assert "Demo tables" in PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
+
+
+def test_category_window_is_used_even_when_model_cites_only_fee():
+    from workspace_features import grounded_return_fee
+
+    answer = {"columns": ["category", "loyalty_tier"],
+              "rows": [["Tablets", "Premier"], ["Audio", "Premier"]],
+              "claims": [{"quote": "The restocking fee is waived for Premier members."}]}
+    source = {"filename": "Policy.txt", "family": "policy", "date": "2026-01-01"}
+    evidence = {
+        "1": {**source, "text": "Tablets may be returned within 5 days of delivery for all tiers.",
+              "location": "Return Window"},
+        "2": {**source, "text": "The restocking fee is waived for Premier members.",
+              "location": "Restocking Fee"},
+    }
+    conclusion, claims = grounded_return_fee(
+        "Return the tablet 12 days after delivery. Would a fee apply if it were within the window?",
+        answer, evidence,
+    )
+    assert "outside the 5-day window" in conclusion and "waived" in conclusion
+    assert [claim["location"] for claim in claims] == ["Return Window", "Restocking Fee"]
