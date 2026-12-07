@@ -22,7 +22,7 @@ This audit uses the original eight-page assignment PDF, the six linked CSV files
 
 | Layer | Required | Integrated implementation | Verification and configuration |
 |---|---|---|---|
-| Frontend | Any | HTML, CSS, JavaScript, Canvas and browser streaming in index.html | Edge exercised widths 320, 390, 768, 1180 and 1440 pixels with no page-level horizontal overflow in the tested result view. |
+| Frontend | Any | HTML, CSS, JavaScript, Canvas and browser streaming in index.html | Edge exercised 320 × 568, 390 × 844, 630 × 700, 768 × 1024, 1180 × 768 and 1440 × 900. The composer was within the viewport, with no page-level horizontal overflow and both exports, the chart and the result container inside the chat panel. |
 | Backend | Python and FastAPI | app.py, Uvicorn and multipart uploads | API tests and live browser run passed. One Starlette TestClient deprecation warning remains. |
 | AI | Any library | table_engine.py, document_engine.py and workspace_features.py. Custom read-only SQL planning and sparse lexical passage ranking. | Grounding, version and abstention cases tested. LangChain and LangGraph are not dependencies. |
 | LLM | Hosted or local | OpenAI-compatible planning endpoint with Groq and Gemini fallback | Live configured-provider runs and controlled quota-fallback tests. Reviewer supplies credentials. |
@@ -38,6 +38,6 @@ The refreshed blue workspace keeps the existing views and APIs. Download control
 
 - 35 pytest tests passed.
 - Final live rerun matched 19 of 19 executed checks. Q18 remained blocked by runtime configuration.
-- Browser download checks reopened the Excel and PDF files.
+- Browser download checks reopened the Excel and PDF files. The responsive result table is keyboard-focusable, and the tested mobile confirmation dialog fit its viewport.
 - [Chat 1](evaluation/chat1.pdf), [Chat 2](evaluation/chat2.pdf) and [Chat 3, partial](evaluation/chat3.pdf) are actual application exports.
 - GitHub read access showed no existing refs. The push to main returned HTTP 403 because the authenticated account, adibaclg, lacks write access to the repository. The submission remains committed locally. The required voice-and-webcam video is a separate remaining deliverable.
