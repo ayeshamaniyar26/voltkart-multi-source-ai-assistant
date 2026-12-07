@@ -40,4 +40,4 @@ The refreshed blue workspace keeps the existing views and APIs. Download control
 - Final live rerun matched 19 of 19 executed checks. Q18 remained blocked by runtime configuration.
 - Browser download checks reopened the Excel and PDF files.
 - [Chat 1](evaluation/chat1.pdf), [Chat 2](evaluation/chat2.pdf) and [Chat 3, partial](evaluation/chat3.pdf) are actual application exports.
-- The remote was reachable on the latest check and reported no existing refs. The required voice-and-webcam video is a separate remaining deliverable.
+- GitHub read access showed no existing refs. The push to main returned HTTP 403 because the authenticated account, adibaclg, lacks write access to the repository. The submission remains committed locally. The required voice-and-webcam video is a separate remaining deliverable.
