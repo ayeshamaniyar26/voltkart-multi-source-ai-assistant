@@ -219,6 +219,35 @@ def explicit_exclusion(question, evidence):
              "date": source["date"], "location": source["location"]}]
 
 
+def reporting_excerpt(question, evidence):
+    """Match a document's explicit reporting field to the role in the question."""
+    query = re.fullmatch(r"who does (.+?) report to\??", question.strip(), re.I)
+    if not query:
+        return []
+    role = _concepts(query[1])
+    matches = []
+    for source in evidence.values():
+        for line in source["text"].splitlines():
+            quote = line.strip().lstrip("-*• ")
+            if re.fullmatch(r"reports? to\s*:\s*\S.*", quote, re.I):
+                score = len(role & _concepts(source["family"] + " " + source["text"]))
+                if score:
+                    matches.append((score, source, quote))
+    if not matches:
+        return []
+    best = max(score for score, _, _ in matches)
+    matches = [(source, quote) for score, source, quote in matches if score == best]
+    if len({source["family"] for source, _ in matches}) != 1:
+        return []
+    latest = max(source["date"] or "" for source, _ in matches)
+    versions = [(source, quote) for source, quote in matches if (source["date"] or "") == latest]
+    if len({quote.casefold() for _, quote in versions}) != 1:
+        return []
+    source, quote = versions[0]
+    return [{"text": quote, "quote": quote, "filename": source["filename"],
+             "date": source["date"], "location": source["location"]}]
+
+
 def labeled_duration(question, evidence):
     """Match a named group to a documented key/value duration in the matching section."""
     if not re.search(r"\b(?:window|deadline|timeframe|time frame)\b", question, re.I):
@@ -297,6 +326,24 @@ def documented_limit(question, evidence, claims):
     families = {source["family"] for source in evidence.values() if source["filename"] in confirmed}
     if len(families) != 1:
         return claims
+    if re.search(r"\b(?:cost|price|pricing)\b", question, re.I):
+        priced = [source for source in evidence.values() if source["family"] in families
+                  and re.fullmatch(r"(?:price|pricing|cost|fees)", source["location"].strip(), re.I)
+                  and re.search(r"\d", source["text"])]
+        if priced:
+            latest_price = max(source["date"] or "" for source in priced)
+            current = [source for source in priced if (source["date"] or "") == latest_price]
+            if (len(current) == 1 and len(current[0]["text"]) <= 600
+                    and not any(claim["filename"] == current[0]["filename"]
+                                and " ".join(claim["text"].split()) == " ".join(current[0]["text"].split())
+                                for claim in claims)):
+                source = current[0]
+                quote = source["text"]
+                claims = [claim for claim in claims
+                          if not re.fullmatch(r"(?:price|pricing|cost|fees)", claim["location"].strip(), re.I)]
+                claims.insert(0, {"text": " ".join(quote.split()), "quote": quote,
+                                  "filename": source["filename"], "date": source["date"],
+                                  "location": source["location"]})
     terms = _concepts(question) - {"limit", "maximum", "cap", "number"}
     matches = []
     for source in evidence.values():

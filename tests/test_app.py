@@ -427,3 +427,15 @@ def test_excel_export_preserves_values_provenance_and_chat_scope(client):
     assert [row[-1] for row in list(provenance.values)[1:]] == queries
     assert provenance["D2"].value == "stock.csv"
     assert detail.freeze_panes == "A2"
+
+def test_older_only_reporting_field_keeps_its_document_date(client):
+    assert upload(client, "Field_Supervisor_2025-01-01.txt",
+                  b"Field Supervisor\n---\nReports to: Operations Lead\n").status_code == 201
+    assert upload(client, "Field_Supervisor_2025-02-01.txt",
+                  b"Field Supervisor\n---\nWorks from the depot.\n").status_code == 201
+    answer = client.post("/api/table-answer", json={"question": "Who does the Field Supervisor report to?"})
+    assert answer.status_code == 200
+    assert answer.json()["claims"] == [{
+        "text": "Reports to: Operations Lead", "quote": "Reports to: Operations Lead",
+        "filename": "Field_Supervisor_2025-01-01.txt", "date": "2025-01-01", "location": "Field Supervisor",
+    }]

@@ -20,7 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from chat_export import conversation_pdf
 from excel_export import result_workbook
-from document_engine import documented_limit, duration_excerpt, explicit_exclusion, extract, historical_scope, select_evidence, validated_claims
+from document_engine import documented_limit, duration_excerpt, explicit_exclusion, extract, historical_scope, reporting_excerpt, select_evidence, validated_claims
 from table_engine import (
     QueryError, catalog, explain, lookup_reference_keys, plan, planner_schema, real_literal_division, run_select,
     sql_uses_references,
@@ -546,7 +546,9 @@ def answer_question(request, http, response, progress):
                 references or grouped_metric or kind
                 or (words & math_words and {word.rstrip("s") for word in words} & table_words)
             ))
-            direct_excerpt = duration_excerpt(question, evidence) if not (table_only or require_hybrid) else []
+            direct_excerpt = []
+            if not (table_only or require_hybrid):
+                direct_excerpt = duration_excerpt(question, evidence) or reporting_excerpt(question, evidence)
             if direct_excerpt:
                 answer["claims"] = direct_excerpt
                 decision = {"route": "excerpt"}
