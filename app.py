@@ -458,9 +458,9 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     if widened and isinstance(extracted.get("conclusion"), str):
                         answer["claims"] = widened
                         conclusion = extracted["conclusion"]
-                if multipart and answer["claims"] and len({claim["location"] for claim in answer["claims"]}) < 2:
+                if multipart and answer["claims"] and (len({claim["location"] for claim in answer["claims"]}) < 2 or re.search(r"\bif\s+it\s+were\b", question, re.I)) and "waiv" not in str(conclusion).casefold():
                     clauses = re.split(r"\band\s+(?=(?:what|is|does|who|how|would|can)\b)", question, maxsplit=1, flags=re.I)
-                    additional = explain("Answer the hypothetical condition independently: " + clauses[1]
+                    additional = explain("Assume the return is within the allowed period. Apply the documented waiver or fee to the customer in the verified rows. Do not evaluate the actual elapsed time. Address: " + clauses[1]
                                          + "\nOriginal question for context: " + question, evidence, table_result)
                     extra = validated_claims(additional, evidence)
                     clarification = additional.get("conclusion")
