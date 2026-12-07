@@ -73,8 +73,12 @@ The new downloads are clearly labeled [Chat 1 recheck](../evaluation/recheck/cha
 
 ## Fresh-machine setup and GitHub
 
-The final automated regression suite passed 36 tests. One FastAPI TestClient deprecation warning remains.
+The final automated regression suite passed 37 tests. One FastAPI TestClient deprecation warning remains.
 
 A fresh clone of GitHub `main` was downloaded and dependencies were installed into a new virtual environment. `pip check` passed. With that interpreter and an isolated SQLite path, the corrected source served the browser page, began with an empty library, uploaded a two-row CSV, and computed a sum of 13 with no model key. The corrected README gives the clone-to-browser commands and explains that the sample bundle is supplied separately. The existing workspace database and its chats were retained.
 
 The repository uses one root frontend file and a FastAPI backend with tests, configuration examples, historical evaluation PDFs, and project reports. The original GitHub commit history is retained. Actual environment files, virtual environments, local data and coding logs are excluded from the submission. This audit covers functional checks and regression tests, rather than a penetration or sustained-load test. Provider variability, scanned PDFs without extractable text and ambiguous schemas remain limitations.
+
+## Manual-testing readiness check
+
+The active workspace lists all 15 sources. The order-items join returned 1,329. The first browser rerun exposed an ordinal follow-up returning Delivered instead of the second result, Cancelled. Direct requests for a numbered result now reuse the saved SQL row and its computation citation. A regression using a different uploaded table verifies that this path does not call the model planner. The published original PDFs were cross-checked again against independently computed CSV values. The historical Q4 count limitation remains documented above.

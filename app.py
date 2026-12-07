@@ -347,6 +347,25 @@ def resolved_references(question, history):
     return references
 
 
+def previous_result_row(question, turns):
+    """Resolve a direct request for one numbered row in the preceding SQL result."""
+    match = re.fullmatch(
+        r"(?:what (?:was|is) (?:[^?]+? for )?|what about |show me )the (first|second|third) (?:one|row)\??",
+        question.casefold(),
+    )
+    if not match or not turns:
+        return None
+    prior = turns[-1]["answer"]
+    index = ("first", "second", "third").index(match[1])
+    if not prior.get("sources") or not prior.get("sql") or len(prior.get("rows", [])) <= index:
+        return None
+    return {
+        "columns": prior["columns"], "rows": [prior["rows"][index]],
+        "message": f"Row {index + 1} from the previous query result.",
+        "computations": [{"sources": prior["sources"], "sql": prior["sql"]}],
+    }
+
+
 def first_chart_query(question, kind, turns):
     limit = re.search(r"\btop\s+(\d{1,2})\b", question, re.I)
     if not kind or not limit or not re.search(r"\bfirst question\b", question, re.I) or not turns:
@@ -447,6 +466,10 @@ def answer_question(request, http, response, progress):
             answer.update(run_select(DATABASE, sql, sources))
         elif not question or len(question) > 4000:
             raise QueryError("Enter a question of up to 4,000 characters.")
+        elif re.search(r"\b(?:first|second|third) (?:one|row)\??$", question.casefold()) and (
+            selected_row := previous_result_row(question, table_history(chat_id))
+        ):
+            answer.update(selected_row)
         elif "summarize" in question.casefold() and "so far" in question.casefold():
             turns = table_history(chat_id)
             answer["message"] = ("Here is what we discussed." if turns else "No saved discussion yet.")

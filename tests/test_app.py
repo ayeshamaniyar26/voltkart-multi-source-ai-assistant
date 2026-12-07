@@ -441,3 +441,18 @@ def test_category_window_is_used_even_when_model_cites_only_fee():
     )
     assert "outside the 5-day window" in conclusion and "waived" in conclusion
     assert [claim["location"] for claim in claims] == ["Return Window", "Restocking Fee"]
+
+def test_ordinal_followup_reuses_actual_previous_sql_row(client, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("A direct ordinal lookup must use the saved result")
+    monkeypatch.setattr(app, "plan", unexpected)
+    assert upload(client, "work_items.csv", b"state\nCompleted\nCompleted\nDeferred\n").status_code == 201
+    query = "SELECT state, COUNT(*) AS total FROM work_items GROUP BY state ORDER BY total DESC"
+    chat = str(uuid4())
+    assert client.post("/api/table-answer", json={"chat_id": chat, "sql": query}).status_code == 200
+    result = client.post("/api/table-answer", json={
+        "chat_id": chat, "question": "What was the state and count for the second one?",
+    })
+    assert result.status_code == 200
+    assert result.json()["rows"] == [["Deferred", 1]]
+    assert result.json()["computations"] == [{"sql": query, "sources": ["work_items.csv"]}]
