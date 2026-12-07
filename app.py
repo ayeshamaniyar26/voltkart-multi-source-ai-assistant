@@ -412,6 +412,11 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 families = list(dict.fromkeys(source["family"] for source in evidence.values()))[:2]
                 focused = {key: source for key, source in evidence.items() if source["family"] in families}
                 verified = validated_claims(explain(question, focused), focused)
+                if multipart and len({(claim["filename"], claim["location"]) for claim in verified}) < 2:
+                    clauses = re.split(r"\band\s+(?=(?:what|is|does|who|how|would|can)\b)", question, maxsplit=1, flags=re.I)
+                    context = "Answer only this clause: " + clauses[1] + "\nOriginal question for context: " + question
+                    second = validated_claims(explain(context, focused), focused)
+                    verified.extend(claim for claim in second if claim not in verified)
                 if verified:
                     existing = {(claim["filename"], claim["location"], claim["quote"]) for claim in verified}
                     answer["claims"] = verified + [claim for claim in answer["claims"]

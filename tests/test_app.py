@@ -255,3 +255,15 @@ def test_generated_percent_division_preserves_cents(client):
     assert '/ 100.0' in query and "'/ 100'" in query
     result = client.post("/api/table-answer", json={"sql": query})
     assert result.json()["rows"] == [[150, "/ 100"]]
+
+
+
+def test_labeled_window_is_selected_from_latest_applicable_section(client):
+    old = b"Dispatch policy\n\nExchange Window\n---------------\n- Blue members: 12 days\n- Green members: 6 days\n"
+    new = b"Dispatch policy\n\nExchange Window\n---------------\n- Blue members: 20 days\n- Green members: 8 days\n"
+    assert upload(client, "dispatch_policy_2024-01-01.txt", old).status_code == 201
+    assert upload(client, "dispatch_policy_2025-01-01.txt", new).status_code == 201
+    result = client.post("/api/table-answer", json={"question": "What is the exchange window for Blue members?"})
+    assert result.status_code == 200
+    claim, = result.json()["claims"]
+    assert "20 days" in claim["text"] and claim["date"] == "2025-01-01"

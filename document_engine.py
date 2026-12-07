@@ -153,10 +153,43 @@ def _concepts(text):
             if word not in _STOP}
 
 
+def labeled_duration(question, evidence):
+    """Match a named group to a documented key/value duration in the matching section."""
+    if not re.search(r"\b(?:window|deadline|timeframe|time frame)\b", question, re.I):
+        return []
+    words = _concepts(question)
+    matches = []
+    for source in evidence.values():
+        if len(words & _concepts(source["location"])) < 2:
+            continue
+        for row in source["text"].splitlines():
+            label, separator, value = row.strip().lstrip("-*• ").partition(":")
+            if not separator or not _DURATION.fullmatch(value.strip().rstrip(".")):
+                continue
+            subject = _concepts(label)
+            if not subject or not subject <= words:
+                continue
+            matches.append((len(subject), source["date"] or "", source, row.strip()))
+    if not matches:
+        return []
+    score = max(match[0] for match in matches)
+    ranked = [match for match in matches if match[0] == score]
+    if len({match[2]["family"] for match in ranked}) != 1:
+        return []
+    version = max(match[1] for match in ranked)
+    latest = [match for match in ranked if match[1] == version]
+    if len({_DURATION.search(match[3]).group().casefold() for match in latest}) != 1:
+        return []
+    _, _, source, quote = latest[0]
+    return [{"text": quote.lstrip("-*• "), "quote": quote, "filename": source["filename"],
+             "date": source["date"], "location": source["location"]}]
+
+
 def duration_excerpt(question, evidence):
     """Return a cited passage for a narrowly identified deadline or duration."""
-    if not _DURATION_QUESTION.search(question):
-        return []
+    labeled = labeled_duration(question, evidence)
+    if labeled or not _DURATION_QUESTION.search(question):
+        return labeled
     keywords = _concepts(question)
     if not keywords:
         return []
