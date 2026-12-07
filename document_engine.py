@@ -1,3 +1,5 @@
+from collections import Counter
+from math import log, sqrt
 import io
 import re
 import unicodedata
@@ -83,27 +85,64 @@ def extract(filename, content):
     for location, body in sections:
         body = body.strip()
         for start in range(0, len(body), 2000):
-            chunks.append({"location": location, "text": body[max(0, start-200):start+2200]})
+            passage = body[max(0, start-200):start+2200]
+            chunks.append({"location": location, "text": passage,
+                           "vector": text_vector(filename + " " + location + " " + passage)})
     return {"filename": filename, "date": date_value, "family": family, "chunks": chunks}
 
 
+def text_vector(text):
+    """Sparse weighted lexical embedding. Keys are stems; values are term counts."""
+    stop = {"the", "and", "with", "what", "does", "how", "from", "for", "that", "this",
+            "are", "was", "were", "said", "say", "according", "did", "would", "can"}
+    return dict(Counter(re.sub(r"(?<=\w{3})s$", "", word)
+                        for word in re.findall(r"[^\W_]{3,}", text.casefold()) if word not in stop))
+
+
+def historical_scope(question):
+    text = question.casefold()
+    if not re.search(r"\b(?:policy|policies|terms|version|warranty|guidelines)\b", text):
+        return None
+    iso = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", text)
+    if iso:
+        return iso.group(1)
+    month_year = re.search(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(20\d{2})\b", text)
+    if month_year:
+        return datetime.strptime(month_year.group(), "%B %Y").strftime("%Y-%m")
+    year_version = re.search(r"\b(20\d{2})\s+(?:policy|version|terms)\b", text)
+    return year_version.group(1) if year_version else None
+
+
 def select_evidence(question, documents):
-    words = set(re.findall(r"\w{3,}", question.casefold()))
+    scope = historical_scope(question)
+    query = text_vector(question)
     options = []
     for document in documents:
+        if scope and not (document["date"] or "").startswith(scope):
+            continue
         for chunk in document["chunks"]:
-            terms = set(re.findall(r"\w{3,}", (document["filename"] + " " + chunk["text"]).casefold()))
-            options.append((len(words & terms), document, chunk))
-    options.sort(key=lambda entry: (entry[0], entry[1]["date"] or ""), reverse=True)
+            vector = chunk.get("vector") or text_vector(document["filename"] + " " + chunk["location"] + " " + chunk["text"])
+            options.append((vector, document, chunk))
+    if not options:
+        return {}
+    frequency = Counter(term for vector, _, _ in options for term in vector)
+    weights = {term: 1 + log((1 + len(options)) / (1 + count)) for term, count in frequency.items()}
+
+    def relevance(item):
+        vector, document, _ = item
+        norm = sqrt(sum((1 + log(count)) ** 2 * weights[term] ** 2 for term, count in vector.items())) or 1
+        score = sum(query[term] * (1 + log(vector[term])) * weights[term] ** 2 for term in query.keys() & vector.keys()) / norm
+        return (score, document["date"] or "")
+
     evidence = {}
     size = 0
-    for score, document, chunk in options:
+    for _, document, chunk in sorted(options, key=relevance, reverse=True):
         if size + len(chunk["text"]) > 7200:
             continue
         key = str(len(evidence) + 1)
         evidence[key] = {
             "filename": document["filename"], "family": document["family"],
-            "date": document["date"], **chunk,
+            "date": document["date"], "location": chunk["location"], "text": chunk["text"],
         }
         size += len(chunk["text"])
     return evidence
@@ -151,6 +190,33 @@ _STOP = set(
 def _concepts(text):
     return {re.sub(r"(?:ing|ed|s)$", "", word) for word in re.findall(r"[a-z]{3,}", text.casefold())
             if word not in _STOP}
+
+
+def explicit_exclusion(question, evidence):
+    """Recover a cited exclusion when a yes/no question names the item explicitly."""
+    match = re.fullmatch(r"(?:are|is) (.+?) (?:returnable|eligible for return)\??", question.strip(), re.I)
+    if not match:
+        return []
+    subject = match[1].casefold()
+    matches = []
+    for source in evidence.values():
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", source["text"]):
+            words = sentence.casefold()
+            subject_present = subject in words or all(
+                re.search(rf"\b{re.escape(term)}\b", words) for term in subject.split()
+            )
+            if subject_present and "not eligible for return" in words:
+                matches.append((source, sentence.strip()))
+    if len({source["family"] for source, _ in matches}) != 1:
+        return []
+    source, quote = max(matches, key=lambda pair: pair[0]["date"] or "")
+    item = subject.split()[-1]
+    if any(other["family"] == source["family"] and (other["date"] or "") > (source["date"] or "")
+           and re.search(rf"\b{re.escape(item)}\b", other["text"], re.I)
+           for other in evidence.values()):
+        return []
+    return [{"text": quote, "quote": quote, "filename": source["filename"],
+             "date": source["date"], "location": source["location"]}]
 
 
 def labeled_duration(question, evidence):

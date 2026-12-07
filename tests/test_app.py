@@ -284,3 +284,116 @@ def test_explicit_older_limit_replaces_unsupported_unlimited_claim():
     assert result[0] == price
     assert result[1]["filename"] == "older.txt"
     assert "2 claims per product per year" in result[1]["quote"]
+
+
+def test_workspace_chats_stream_and_removal(client):
+    import json
+
+    first = client.post("/api/chats").json()["id"]
+    second = client.post("/api/chats").json()["id"]
+    file = upload(client, "demo.csv", b"id,value\nA,7\n")
+    assert file.status_code == 201
+    with client.stream("POST", "/api/table-answer/stream", json={
+        "chat_id": first, "sql": "SELECT id,CAST(value AS INTEGER) FROM demo"
+    }) as response:
+        events = [json.loads(line[6:]) for line in response.iter_lines() if line.startswith("data: ")]
+    assert events[0]["type"] == "progress"
+    assert events[-1]["answer"]["rows"] == [["A", 7]]
+    assert client.get(f"/api/table-history/{second}").json() == []
+    assert {entry["id"] for entry in client.get("/api/chats").json()} == {first, second}
+    assert client.delete("/api/sources", params={"kind": "table", "identifier": file.json()["id"]}).status_code == 204
+    assert client.get("/api/table-schema").json() == {}
+    assert client.get(f"/api/table-history/{first}/export").status_code == 200
+    assert client.delete(f"/api/chats/{first}").status_code == 204
+    assert client.get(f"/api/table-history/{first}").json() == []
+    assert {entry["id"] for entry in client.get("/api/chats").json()} == {second}
+
+
+@pytest.mark.parametrize("kind", ["bar", "line", "pie"])
+def test_charts_use_query_rows_and_render_in_pdf(kind):
+    from chat_export import conversation_pdf
+    from workspace_features import chart_from_result
+
+    answer = {"rows": [["North", 7], ["South", 4]], "columns": ["region", "amount"],
+              "sql": "SELECT region, amount FROM ledger", "sources": ["ledger.csv"], "web_search": False}
+    answer["chart"] = chart_from_result(kind, "Regional totals", answer)
+    assert answer["chart"]["points"] == [["North", 7], ["South", 4]]
+    pdf = conversation_pdf([{"prompt": "Show totals", "answer": answer, "created_at": "2026-12-07"}])
+    text = "".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+    assert "Regional totals" in text and "ledger.csv" in text and "Web search: Off" in text
+
+
+def test_web_search_is_inactive_until_requested(client, monkeypatch):
+    called = []
+
+    def fixture_search(question, answer):
+        called.append(question)
+        return [{"title": "Example", "url": "https://example.org", "quote": "From a fixture source.",
+                 "text": "From a fixture source."}]
+
+    monkeypatch.setattr(app, "web_citations", fixture_search)
+    upload(client, "ledger.csv", b"id,qty\nA,3\n")
+    chat = client.post("/api/chats").json()["id"]
+    payload = {"sql": "SELECT id FROM ledger", "chat_id": chat}
+    assert client.post("/api/table-answer", json=payload).status_code == 200
+    assert not called
+    response = client.post("/api/table-answer", json={**payload, "web_search": True})
+    assert response.json()["web_claims"][0]["url"] == "https://example.org"
+    assert len(called) == 1
+
+
+
+def test_first_chart_preserves_the_original_year():
+    turns = [{"answer": {"sql": "SELECT store_name, SUM(value) FROM sites WHERE year='2025' GROUP BY store_name ORDER BY SUM(value) DESC LIMIT 1;"}}]
+    sql = app.first_chart_query("Show the result of my first question as a bar chart of the top 5 stores.", "bar", turns)
+    assert "WHERE year='2025'" in sql
+    assert sql.endswith("LIMIT 5")
+
+
+def test_external_policy_question_does_not_relabel_local_policy(client, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("No search or model call should be necessary for an out-of-scope retailer")
+    monkeypatch.setattr(app, "web_citations", unexpected)
+    monkeypatch.setattr(app, "plan", unexpected)
+    document = b"North Shop Return Policy\n\nReturn Window\n-------------\nSmartphones: 7 days"
+    assert upload(client, "North_Shop_Return_Policy_2026-01-01.txt", document).status_code == 201
+    result = client.post("/api/table-answer", json={"question": "What is Other Shop's smartphone return window?"})
+    assert result.status_code == 200
+    assert not result.json()["claims"] and result.json()["web_search"] is False
+    assert "do not cover" in result.json()["message"]
+
+
+def test_historical_match_and_new_upload_vector_are_persisted(client):
+    import json
+    from contextlib import closing
+
+    for name, days in [("2025-01-15", 12), ("2025-09-01", 25)]:
+        body = f"Return policy\n\nReturn Window\n-------------\n- Blue members: {days} days".encode()
+        assert upload(client, f"Return_Policy_{name}.txt", body).status_code == 201
+    result = client.post("/api/table-answer", json={"question":"What was the return window for Blue members in the January 2025 policy?"})
+    assert result.json()["claims"][0]["date"] == "2025-01-15"
+    assert "12 days" in result.json()["claims"][0]["quote"]
+    with closing(app.connect()) as conn:
+        payload = json.loads(conn.execute("SELECT payload FROM documents LIMIT 1").fetchone()[0])
+    assert all(chunk["vector"] for chunk in payload["chunks"])
+
+
+def test_web_citation_uses_tavily_url_and_requires_matching_quote(monkeypatch):
+    import json
+    import workspace_features as features
+
+    monkeypatch.setenv("TAVILY_API_KEY", "fixture-only")
+    def fake_open(request, timeout):
+        assert request.full_url == "https://api.tavily.com/search"
+        assert request.get_header("Authorization") == "Bearer fixture-only"
+        assert json.loads(request.data)["query"] == "Example policy"
+        return io.BytesIO(json.dumps({"results":[{"title":"Policy","url":"https://example.org/policy",
+                            "content":"The exchange window is three days."}]}).encode())
+    monkeypatch.setattr(features, "urlopen", fake_open)
+    monkeypatch.setattr(features, "model_json", lambda *_: {"claims": [
+        {"source":"1","text":"Three days.","quote":"The exchange window is three days."},
+        {"source":"1","text":"Seven days.","quote":"The exchange window is seven days."},
+    ]})
+    answer = features.web_citations("Example policy", {})
+    assert answer == [{"title":"Policy", "url":"https://example.org/policy", "text":"Three days.",
+                       "quote":"The exchange window is three days."}]

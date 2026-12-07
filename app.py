@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import csv
@@ -13,16 +14,18 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from chat_export import conversation_pdf
-from document_engine import documented_limit, duration_excerpt, extract, select_evidence, validated_claims
+from document_engine import documented_limit, duration_excerpt, explicit_exclusion, extract, historical_scope, select_evidence, validated_claims
 from table_engine import (
     QueryError, catalog, explain, lookup_reference_keys, plan, planner_schema, real_literal_division, run_select,
     sql_uses_references,
 )
+
+from workspace_features import chart_from_result, chart_kind, grounded_return_fee, web_citations
 
 ROOT = Path(__file__).resolve().parent
 DATABASE = Path(os.environ.get("VOLTKART_DATABASE") or ROOT / "data" / "sources.db").resolve()
@@ -59,7 +62,7 @@ async def protect_workspace(request: Request, next_handler):
                 {"detail": "Reviewer login required."}, status_code=401,
                 headers={"WWW-Authenticate": 'Basic realm="VoltKart reviewer demo", charset="UTF-8"'},
             )
-    if request.method == "POST":
+    if request.method in {"POST", "DELETE"}:
         origin = request.headers.get("origin")
         if origin and origin != (PUBLIC_ORIGIN or str(request.base_url).rstrip("/")):
             return JSONResponse({"detail": "This request must come from the VoltKart workspace."}, status_code=403)
@@ -89,6 +92,10 @@ def connect():
     connection.execute("CREATE INDEX IF NOT EXISTS table_turns_chat ON table_turns(chat_id, id)")
     connection.execute(
         "CREATE TABLE IF NOT EXISTS documents (filename TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+    )
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS workspace_chats (id TEXT PRIMARY KEY, created_at TEXT NOT NULL "
+        "DEFAULT CURRENT_TIMESTAMP, deleted INTEGER NOT NULL DEFAULT 0)"
     )
     return connection
 
@@ -162,9 +169,73 @@ def list_sources():
         tables = [dict(row) for row in connection.execute("SELECT * FROM uploads ORDER BY rowid")]
         dictionaries = connection.execute("SELECT filename FROM dictionaries ORDER BY filename")
         docs = connection.execute("SELECT payload FROM documents ORDER BY filename").fetchall()
+        documents = [json.loads(row["payload"]) for row in docs]
+        latest = {}
+        for doc in documents:
+            if doc["date"]:
+                latest[doc["family"]] = max(latest.get(doc["family"], ""), doc["date"])
         return (tables + [{"filename": row["filename"], "kind": "dictionary"} for row in dictionaries]
-                + [{"filename": doc["filename"], "kind": "document", "date": doc["date"]}
-                   for doc in (json.loads(row["payload"]) for row in docs)])
+                + [{"filename": doc["filename"], "kind": "document", "date": doc["date"],
+                    "version_state": ("Latest" if doc["date"] == latest.get(doc["family"]) else "Older")
+                    if doc["date"] else None} for doc in documents])
+
+
+@app.get("/api/capabilities")
+def capabilities():
+    return {"web_search": bool(os.getenv("TAVILY_API_KEY", "").strip())}
+
+
+@app.get("/api/chats")
+def list_chats():
+    with closing(connect()) as db:
+        rows = db.execute(
+            "WITH ids AS (SELECT chat_id AS id FROM table_turns UNION SELECT id FROM workspace_chats) "
+            "SELECT ids.id, COALESCE((SELECT prompt FROM table_turns WHERE chat_id=ids.id "
+            "ORDER BY id LIMIT 1), 'New chat') AS title, "
+            "(SELECT prompt FROM table_turns WHERE chat_id=ids.id ORDER BY id DESC LIMIT 1) AS last_message, "
+            "COALESCE((SELECT MAX(created_at) FROM table_turns WHERE chat_id=ids.id), c.created_at) AS updated_at "
+            "FROM ids LEFT JOIN workspace_chats c ON c.id=ids.id WHERE COALESCE(c.deleted,0)=0 "
+            "ORDER BY updated_at DESC, ids.id"
+        )
+        return [{**dict(row), "title": " ".join(row["title"].split())[:100]} for row in rows]
+
+
+@app.post("/api/chats", status_code=201)
+def create_chat():
+    chat_id = str(uuid4())
+    with closing(connect()) as db, db:
+        db.execute("INSERT INTO workspace_chats (id) VALUES (?)", (chat_id,))
+    return {"id": chat_id}
+
+
+@app.delete("/api/chats/{chat_id}", status_code=204)
+def remove_chat(chat_id: UUID):
+    with closing(connect()) as db, db:
+        db.execute("INSERT INTO workspace_chats (id, deleted) VALUES (?, 1) "
+                   "ON CONFLICT(id) DO UPDATE SET deleted=1", (str(chat_id),))
+        db.execute("DELETE FROM table_turns WHERE chat_id=?", (str(chat_id),))
+    return Response(status_code=204)
+
+
+@app.delete("/api/sources", status_code=204)
+def remove_source(kind: str, identifier: str):
+    with closing(connect()) as db, db:
+        if kind == "table":
+            try:
+                source_id = UUID(identifier).hex
+            except ValueError as error:
+                raise HTTPException(404, "Source not found.") from error
+            deleted = db.execute("DELETE FROM uploads WHERE id=?", (source_id,))
+            if deleted.rowcount:
+                db.execute('DROP TABLE IF EXISTS "source_' + source_id + '"')
+        elif kind in {"document", "dictionary"}:
+            registry = "documents" if kind == "document" else "dictionaries"
+            deleted = db.execute(f"DELETE FROM {registry} WHERE filename=?", (identifier,))
+        else:
+            raise HTTPException(404, "Source not found.")
+        if not deleted.rowcount:
+            raise HTTPException(404, "Source not found.")
+    return Response(status_code=204)
 
 
 @app.post("/api/sources", status_code=201)
@@ -226,6 +297,7 @@ class TableQuestion(BaseModel):
     question: str = ""
     sql: str = ""
     chat_id: UUID | None = None
+    web_search: bool = False
 
 
 @app.get("/api/table-history/{chat_id}")
@@ -260,16 +332,84 @@ def resolved_references(question, history):
     return references
 
 
+def first_chart_query(question, kind, turns):
+    limit = re.search(r"\btop\s+(\d{1,2})\b", question, re.I)
+    if not kind or not limit or not re.search(r"\bfirst question\b", question, re.I) or not turns:
+        return ""
+    sql = (turns[0]["answer"].get("sql") or "").strip()
+    if not re.search(r"\bORDER\s+BY\b", sql, re.I):
+        return ""
+    return re.sub(r"\bLIMIT\s+\d+\s*;?\s*$", "LIMIT " + str(min(30, int(limit.group(1)))), sql,
+                  count=1, flags=re.I) if re.search(r"\bLIMIT\s+\d+\s*;?\s*$", sql, re.I) else ""
+
+
+def unknown_policy_owner(question, docs):
+    match = re.match(r"\s*(?:what is|what are|what was|how long is)\s+(?!the\s)([\w][\w &.-]{1,60})['’]s\s+(.+)", question, re.I)
+    if not match or not re.search(r"\b(?:policy|return window|refund|warranty|terms)\b", match.group(2), re.I):
+        return False
+    owner = re.sub(r"[^\w]+", " ", match.group(1).casefold()).strip()
+    if not owner:
+        return False
+    content = " ".join(doc["filename"] + " " + " ".join(chunk["text"] for chunk in doc["chunks"]) for doc in docs)
+    return owner not in re.sub(r"[^\w]+", " ", content.casefold())
+
+
 def save_turn(chat_id, prompt, answer):
     with closing(connect()) as db, db:
         db.execute(
-            "INSERT INTO table_turns (chat_id, prompt, answer) VALUES (?, ?, ?)",
-            (str(chat_id), prompt, json.dumps(answer)),
+            "INSERT INTO table_turns (chat_id, prompt, answer) SELECT ?, ?, ? "
+            "WHERE NOT EXISTS (SELECT 1 FROM workspace_chats WHERE id=? AND deleted=1)",
+            (str(chat_id), prompt, json.dumps(answer), str(chat_id)),
         )
 
 
 @app.post("/api/table-answer")
 def answer_table(request: TableQuestion, http: Request, response: Response):
+    return answer_question(request, http, response, lambda message: None)
+
+
+@app.post("/api/table-answer/stream")
+async def stream_answer(request: TableQuestion, http: Request):
+    request.chat_id = request.chat_id or uuid4()
+    loop = asyncio.get_running_loop()
+    events = asyncio.Queue()
+
+    def update(message):
+        loop.call_soon_threadsafe(events.put_nowait, {"type": "progress", "message": message})
+
+    async def run():
+        try:
+            answer = await asyncio.to_thread(answer_question, request, http, Response(), update)
+            events.put_nowait({"type": "answer", "answer": answer})
+        except HTTPException as error:
+            events.put_nowait({"type": "error", "message": str(error.detail)})
+        except Exception:
+            events.put_nowait({"type": "error", "message": "The request could not be completed."})
+
+    async def stream():
+        task = asyncio.create_task(run())
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(events.get(), 10)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield "data: " + json.dumps(event) + "\n\n"
+                if event["type"] != "progress":
+                    break
+        finally:
+            if task.done():
+                await task
+
+    response = StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    response.set_cookie("voltkart_chat", str(request.chat_id), httponly=True,
+                        secure=bool(PUBLIC_ORIGIN), samesite="strict", max_age=31_536_000)
+    return response
+
+
+def answer_question(request, http, response, progress):
     chat_id = request.chat_id
     if chat_id is None:
         try:
@@ -281,8 +421,16 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
     question = request.question.strip()
     sql = request.sql.strip()
     answer = {"columns": [], "rows": [], "sources": [], "dictionaries": [], "claims": [], "sql": ""}
+    kind = chart_kind(question)
+    answer["web_search"] = request.web_search
+    web_question = question or sql
     try:
-        if sql:
+        reused_sql = first_chart_query(question, kind, table_history(chat_id)) if kind and "first question" in question.casefold() else ""
+        if reused_sql:
+            progress("Reusing the first answer's data scope")
+            answer.update(run_select(DATABASE, reused_sql, sources))
+        elif sql:
+            progress("Running read-only SQL")
             answer.update(run_select(DATABASE, sql, sources))
         elif not question or len(question) > 4000:
             raise QueryError("Enter a question of up to 4,000 characters.")
@@ -302,7 +450,10 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     answer.setdefault("computations", []).append(
                         {"sources": previous["sources"], "sql": previous["sql"]}
                     )
+        elif not sources and request.web_search and not list_sources():
+            pass
         else:
+            progress("Reading uploaded sources")
             with closing(connect()) as db:
                 dictionaries = dict(db.execute("SELECT filename, body FROM dictionaries").fetchall())
                 docs = [json.loads(row[0]) for row in db.execute("SELECT payload FROM documents")]
@@ -311,6 +462,24 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     "AND COALESCE(json_extract(answer, '$.failed'), 0) = 0 ORDER BY id DESC LIMIT 4",
                     (str(chat_id),),
                 ).fetchall()
+                if re.search(r"\bfirst question\b", question, re.I):
+                    first = db.execute(
+                        "SELECT prompt, answer FROM table_turns WHERE chat_id=? AND "
+                        "COALESCE(json_extract(answer, '$.failed'),0)=0 ORDER BY id LIMIT 1", (str(chat_id),)
+                    ).fetchone()
+                    if first and first not in previous:
+                        previous.append(first)
+            if request.web_search and previous and re.search(r"\b(?:that|this|compare|same)\b", question, re.I):
+                web_question = previous[0]["prompt"][:500] + "\\n" + question
+            if unknown_policy_owner(question, docs):
+                answer["message"] = "The uploaded sources do not cover the retailer named in this question."
+                if request.web_search:
+                    progress("Searching the web")
+                    answer["web_claims"] = web_citations(web_question, answer)
+                    if answer["web_claims"]:
+                        answer.pop("message", None)
+                save_turn(chat_id, question, answer)
+                return answer
             if sum(map(len, dictionaries.values())) > 24_000:
                 raise QueryError("The combined data dictionaries exceed the query context limit.")
             history = []
@@ -324,7 +493,11 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     "claims": [claim["text"] for claim in result.get("claims", [])[:4]],
                 })
             evidence = select_evidence(question, docs)
-            if not (sources or evidence):
+            if not evidence and historical_scope(question) and docs and not request.web_search:
+                answer["message"] = "No uploaded document matches the specified policy version date."
+                save_turn(chat_id, question, answer)
+                return answer
+            if not (sources or evidence or request.web_search):
                 raise QueryError("Upload a table or document first.")
             schema = planner_schema(DATABASE, sources)
             words = set(re.findall(r"[a-z]+", question.casefold()))
@@ -350,6 +523,10 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 objective = ("Look up the transaction identifier verbatim and return the matching person, "
                              "membership or eligibility attributes, item category and status when present. "
                              "Use the user's provided elapsed time for the policy comparison.")
+            if kind:
+                objective += (" Return SQL with a categorical label first and one numeric measure second. "
+                              "Use chronological order for a time series and honor the requested limit. "
+                              "If referencing the first question, apply its data scope and metric.")
             references = resolved_references(question, history)
             if references:
                 lookup_reference_keys(DATABASE, sources, references)
@@ -365,7 +542,7 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
             schema_fields = {column.casefold() for info in schema.values() for column in info["columns"]}
             grouped_metric = bool(words & math_words and "by" in words and words & schema_fields)
             table_only = bool(sources and not require_hybrid and (
-                references or grouped_metric
+                references or grouped_metric or kind
                 or (words & math_words and {word.rstrip("s") for word in words} & table_words)
             ))
             direct_excerpt = duration_excerpt(question, evidence) if not (table_only or require_hybrid) else []
@@ -373,6 +550,7 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 answer["claims"] = direct_excerpt
                 decision = {"route": "excerpt"}
             else:
+                progress("Planning the answer")
                 decision = plan(question, schema, dictionaries, history, {} if table_only else evidence,
                                 require_hybrid, objective, table_only, references)
                 if require_hybrid and not decision.get("sql"):
@@ -387,6 +565,7 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
             if table_only and decision.get("sql"):
                 route = "table"
             if route in {"table", "hybrid"}:
+                progress("Querying uploaded tables")
                 sql = decision.get("sql")
                 if not isinstance(sql, str) or not sql.strip():
                     raise QueryError("The model did not derive a query from the available sources.")
@@ -420,6 +599,7 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                 answer["assumption"] = str(decision.get("assumption") or "")[:800]
                 answer["dictionaries"] = list(dictionaries)
             if route == "document":
+                progress("Checking dated document excerpts")
                 answer["claims"] = validated_claims(decision, evidence)
             multipart = bool(re.search(r"\band\s+(?:what|is|does|who|how|would|can)\b", question.casefold()))
             if (evidence and not table_only and not require_hybrid and route not in {"table", "hybrid", "excerpt"}
@@ -436,8 +616,9 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     existing = {(claim["filename"], claim["location"], claim["quote"]) for claim in verified}
                     answer["claims"] = verified + [claim for claim in answer["claims"]
                                                    if (claim["filename"], claim["location"], claim["quote"]) not in existing]
-                answer["claims"] = documented_limit(question, focused, answer["claims"])
+                answer["claims"] = documented_limit(question, focused, answer["claims"]) or explicit_exclusion(question, evidence)
             elif route == "hybrid" and evidence:
+                progress("Comparing table data and document evidence")
                 requested = decision.get("evidence_ids")
                 related = {
                     evidence[str(item)]["family"] for item in requested
@@ -458,7 +639,13 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     if widened and isinstance(extracted.get("conclusion"), str):
                         answer["claims"] = widened
                         conclusion = extracted["conclusion"]
-                if multipart and answer["claims"] and (len({claim["location"] for claim in answer["claims"]}) < 2 or re.search(r"\bif\s+it\s+were\b", question, re.I)) and "waiv" not in str(conclusion).casefold():
+                grounded_fee = grounded_return_fee(question, answer, evidence)
+                if grounded_fee:
+                    conclusion, fee_claim = grounded_fee
+                    answer["claims"] = [claim for claim in answer["claims"]
+                                        if claim["date"] == fee_claim["date"] and claim["location"] != fee_claim["location"]]
+                    answer["claims"].append(fee_claim)
+                elif multipart and answer["claims"] and (len({claim["location"] for claim in answer["claims"]}) < 2 or re.search(r"\bif\s+it\s+were\b", question, re.I)) and "waiv" not in str(conclusion).casefold():
                     clauses = re.split(r"\band\s+(?=(?:what|is|does|who|how|would|can)\b)", question, maxsplit=1, flags=re.I)
                     additional = explain("Assume the return is within the allowed period. Apply the documented waiver or fee to the customer in the verified rows. Do not evaluate the actual elapsed time. Address: " + clauses[1]
                                          + "\nOriginal question for context: " + question, evidence, table_result)
@@ -473,13 +660,24 @@ def answer_table(request: TableQuestion, http: Request, response: Response):
                     answer["message"] = "The table calculation completed, but I could not verify the document comparison."
             if not answer["rows"] and not answer["claims"]:
                 answer["message"] = "I could not find enough evidence in the uploaded sources to answer."
+        if request.web_search:
+            progress("Searching the web")
+            answer["web_claims"] = web_citations(web_question, answer)
+            if answer["web_claims"] and not (answer["rows"] or answer["claims"]):
+                answer.pop("message", None)
+            elif not answer["web_claims"] and not (answer["rows"] or answer["claims"]):
+                answer["message"] = "I could not verify an answer from the uploaded files or web results."
+        if kind:
+            answer["chart"] = chart_from_result(kind, question, answer)
+            if not answer["chart"]:
+                answer["chart_notice"] = "A chart needs up to 30 results with a label and a numeric value."
         save_turn(chat_id, question or request.sql.strip(), answer)
         return answer
     except QueryError as error:
         prompt = question or request.sql.strip()
         if prompt and len(prompt) <= 16_000:
             failure = {"columns": [], "rows": [], "sources": [], "dictionaries": [],
-                       "claims": [], "sql": "", "failed": True, "message": str(error)}
+                       "claims": [], "sql": "", "failed": True, "web_search": request.web_search, "message": str(error)}
             save_turn(chat_id, prompt, failure)
         raise HTTPException(422, str(error), headers={"Set-Cookie": response.headers["set-cookie"]}) from error
 
@@ -490,6 +688,6 @@ def export_history(chat_id: UUID):
     if not turns:
         raise HTTPException(404, "There are no saved messages to export.")
     return Response(
-        conversation_pdf(turns), media_type="application/pdf",
+        conversation_pdf(turns, title=' '.join(turns[0]['prompt'].split())[:100]), media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="voltkart-chat.pdf"'},
     )
