@@ -1,5 +1,7 @@
 # VoltKart – Multi-Source AI Chat Assistant
 
+[Watch the VoltKart explainer video](https://drive.google.com/file/d/1L-TO41CyLD84lIm1NMmjM1yq6DZ464Cu/view?usp=sharing)
+
 ## 1. Project overview
 
 VoltKart lets a fictional electronics retailer ask questions about uploaded CSVs and dated business documents. The workspace displays results alongside the SQL or excerpts that support them.
